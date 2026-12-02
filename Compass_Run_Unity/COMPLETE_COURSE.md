@@ -32,15 +32,17 @@ Cu Play oprit și scena salvată: **Tools → Compass Run → Run Course Integra
 
 Verificări: start explicit și limitat la zonă, ordine CP, feedback, selecție XR, inel fixat între actualizări, timpi intermediari, sosire prematură respinsă, cronometru fixat, resetarea resurselor/inelelor/hărții/ceții, anularea ceții întârziate și reluarea după moarte.
 
-Rezultat la 2 decembrie 2026: **40 de verificări automate trecute**, plus start cu tasta E și start/resetare prin click în Game View verificate vizual. Integrarea inventarului/furtunii și interacțiunea pe cască rămân pentru testele ulterioare.
+Rezultat la 2 decembrie 2026: **42 de verificări automate trecute**, plus start cu tasta E și start/resetare prin click în Game View verificate vizual. Integrarea inventarului/furtunii și interacțiunea pe cască rămân pentru testele ulterioare.
 
 
 ## Interfața rafinată
 
 - Stație de start fixă în lumea jocului, lângă cabană, cu instrucțiuni și un singur buton principal.
-- HUD compact numai în timpul cursei: următorul obiectiv, timpul și trei marcaje de progres.
+- HUD discret în colțul dreapta-sus: timpul, următorul obiectiv și trei marcaje de progres. Nu conține butoane.
 - Mesaje temporare: verde pentru progres, portocaliu pentru erori.
 - Ecran separat la sosire: timp total, durată și timp cumulat pentru CP1, CP2, CP3 și ultimul segment până la sosire.
-- Reluarea în timpul cursei cere confirmare, cu opțiune de continuare fără pierderea progresului.
+- Panoul de start rămâne fix și vizibil la cabană inclusiv în timpul cursei. Pentru reluare revii la el și apeși Reia cursa; se cere confirmare. Panoul nu se repoziționează la întoarcerea capului sau la resetarea aceleiași curse.
 - Porți vizibile cu stâlpi în dungi, indicatoare și contururi care urmăresc terenul; marcajele nu au collidere care să blocheze jucătorul.
 - Testele includ apariția rezultatelor, cele patru segmente, butonul de start, țintirea cu mouse-ul a butonului Reia, anularea și confirmarea reluării.
+
+Testele includ fixarea panoului în lumea jocului după deplasare/resetare/rotirea capului și poziția cronometrului în colțul dreapta-sus. Pe PC ancorarea se adaptează raportului de aspect, iar pe cască folosește un offset în zona vizuală confortabilă.

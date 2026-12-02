@@ -17,7 +17,9 @@ namespace CompassRun.Course
         CourseSession session;
         RectTransform startPanel, hud, results, confirm;
         Canvas[] canvases;
-        TMP_Text clock, goal, toast, startHint, total, resultRows;
+        TMP_Text clock, goal, toast, startHint, startTitle, startInstructions, startActionLabel, total, resultRows;
+        bool stationPlaced;
+        Vector3 stationGround;
         Image toastBackground;
         readonly Image[] progress = new Image[3];
         Button startButton;
@@ -31,20 +33,25 @@ namespace CompassRun.Course
             session = GetComponent<CourseSession>();
             startPanel = Panel("Course Start Station",840,440);
             Label(startPanel,"COMPASS RUN   /   TRASEU DE ORIENTARE",32,25,776,30,19,Accent);
-            Label(startPanel,"Pregătit de plecare?",32,74,776,64,46,Color.white,FontStyles.Bold);
-            Label(startPanel,"Ia harta, busola și inelul de validare.\nParcurge CP1, CP2 și CP3, apoi treci prin poarta de sosire.",32,156,776,90,25,Muted);
+            startTitle = Label(startPanel,"Pregătit de plecare?",32,74,776,64,46,Color.white,FontStyles.Bold);
+            startInstructions = Label(startPanel,"Ia harta, busola și inelul de validare.\nParcurge CP1, CP2 și CP3, apoi treci prin poarta de sosire.",32,156,776,90,25,Muted);
             Label(startPanel,"CP1     —     CP2     —     CP3     —     SOSIRE",32,269,776,35,23,Accent);
-            startButton = Button(startPanel,"Începe cursa",32,333,360,62,()=>session.TryStartSession());
+            startButton = Button(startPanel,"Începe cursa",32,333,360,62,()=>
+            {
+                if(session.State==CourseState.Running)ShowConfirmation();
+                else if(session.State==CourseState.Preparing)session.TryStartSession();
+                else session.ResetSession();
+            });
+            startActionLabel = startButton.GetComponentInChildren<TMP_Text>();
             startHint = Label(startPanel,"",420,339,382,56,21,Muted);
 
-            hud = Panel("Course Race HUD",620,116);
-            goal = Label(hud,"",22,15,350,34,25,Color.white,FontStyles.Bold);
-            clock = Label(hud,"",394,8,204,47,37,Color.white,FontStyles.Bold);
-            for(int i=0;i<3;i++) progress[i] = Fill(hud,"CP"+(i+1),22+i*116,65,101,5,new Color(.2f,.29f,.25f));
-            Label(hud,"<pos=0>CP1<pos=36%>CP2<pos=72%>CP3",22,82,325,20,15,Muted);
-            Button(hud,"Reia",489,61,109,44,()=>ShowConfirmation());
-            toastBackground = Fill(hud,"Course feedback",0,129,620,72,Ink);
-            toast = Label(toastBackground.rectTransform,"",20,12,580,52,22,Color.white);
+            hud = Panel("Course Race HUD",360,128);
+            Label(hud,"TIMP CURSĂ",20,10,320,22,15,Muted);
+            clock = Label(hud,"",20,32,320,48,41,Color.white,FontStyles.Bold);
+            goal = Label(hud,"",20,85,320,28,21,Color.white);
+            for(int i=0;i<3;i++) progress[i] = Fill(hud,"CP"+(i+1),20+i*110,117,99,4,new Color(.2f,.29f,.25f));
+            toastBackground = Fill(hud,"Course feedback",0,142,360,104,Ink);
+            toast = Label(toastBackground.rectTransform,"",16,12,328,80,20,Color.white);
             toastBackground.gameObject.SetActive(false);
 
             results = Panel("Course Results",840,640);
@@ -113,6 +120,8 @@ namespace CompassRun.Course
         {
             HideConfirmation();
             var camera=Camera.main;if(!camera)return;
+            if(stationPlaced && (stationGround-session.StartPosition).sqrMagnitude<.01f)return;
+            stationPlaced=true;stationGround=session.StartPosition;
             var forward=Vector3.ProjectOnPlane(camera.transform.forward,Vector3.up).normalized;
             if(forward.sqrMagnitude<.1f)forward=Vector3.forward;
             startPanel.position=session.StartPosition+Vector3.up*1.65f+forward*2f;
@@ -138,13 +147,19 @@ namespace CompassRun.Course
             if(camera)
             {
                 foreach(var canvas in canvases)canvas.worldCamera=camera;
-                hud.position=camera.transform.TransformPoint(new Vector3(0,.46f,1.75f));hud.rotation=camera.transform.rotation;
+                PlaceCornerHUD(camera);
             }
             var state=session.State;
             if(displayedState!=state)
             {
                 displayedState=state;HideConfirmation();
-                startPanel.gameObject.SetActive(state==CourseState.Preparing);
+                // This board stays at the cabin throughout the attempt; it never follows the head.
+                startPanel.gameObject.SetActive(true);
+                startTitle.text=state==CourseState.Preparing?"Pregătit de plecare?":state==CourseState.Running?"Cursă în desfășurare":"O nouă încercare?";
+                startInstructions.text=state==CourseState.Preparing?
+                    "Ia harta, busola și inelul de validare.\nParcurge CP1, CP2 și CP3, apoi treci prin poarta de sosire.":
+                    "Acest panou rămâne la cabană.\nRevino aici dacă vrei să reiei același traseu.";
+                startActionLabel.text=state==CourseState.Preparing?"Începe cursa":state==CourseState.Running?"Reia cursa":"Reia traseul";
                 hud.gameObject.SetActive(state==CourseState.Running);
                 results.gameObject.SetActive(state==CourseState.Finished);
                 if(state==CourseState.Finished)
@@ -163,16 +178,36 @@ namespace CompassRun.Course
                 }
             }
             startButton.interactable=session.CanStartHere&&session.IsReady;
-            startHint.text=!session.IsReady?"Traseul nu este disponibil.":session.CanStartHere?"Poți folosi și tasta E pe PC.":"Apropie-te de zona START.";
+            startHint.text=!session.IsReady?"Traseul nu este disponibil.":!session.CanStartHere?"Apropie-te de zona START.":state==CourseState.Preparing?"Poți folosi și tasta E pe PC.":"Reluarea te întoarce la start.";
             if(state!=CourseState.Running)return;
             if(Time.unscaledTime>=nextClockRefresh){clock.text=Format(session.ElapsedSeconds);nextClockRefresh=Time.unscaledTime+.1f;}
-            goal.text=session.CompletedCount<3?"Următorul punct: CP"+(session.CompletedCount+1):"Spre poarta de sosire";
+            goal.text=session.CompletedCount<3?"Următorul: CP"+(session.CompletedCount+1):"Spre poarta de sosire";
             for(int i=0;i<3;i++)progress[i].color=i<session.CompletedCount?Accent:new Color(.2f,.29f,.25f);
             if(displayedMessage!=session.Message)
             {
                 displayedMessage=session.Message;toast.text=session.Message;toast.color=session.HasError?Orange:Accent;toastUntil=Time.unscaledTime+4.5f;
             }
             toastBackground.gameObject.SetActive(!confirming&&Time.unscaledTime<toastUntil);
+        }
+        void PlaceCornerHUD(Camera camera)
+        {
+            Vector3 local;
+            if(UnityEngine.XR.XRSettings.isDeviceActive)
+            {
+                // Keep the timer inside the comfortable stereo area, rather than at the display edge.
+                local=new Vector3(.3f,.25f,1.35f);
+                hud.localScale=Vector3.one*.0009f;
+            }
+            else
+            {
+                const float distance=1.4f;
+                float height=2f*distance*Mathf.Tan(camera.fieldOfView*.5f*Mathf.Deg2Rad);
+                float width=height*camera.aspect;
+                float scale=Mathf.Min(width*.20f/360f,height*.15f/128f);
+                hud.localScale=Vector3.one*scale;
+                local=new Vector3(width*.475f-360*scale*.5f,height*.465f-128*scale*.5f,distance);
+            }
+            hud.SetPositionAndRotation(camera.transform.TransformPoint(local),camera.transform.rotation);
         }
         public static string Format(double value)
         {

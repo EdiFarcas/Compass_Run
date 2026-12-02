@@ -17,6 +17,7 @@ public static class CourseIntegrationChecks
 {
     static readonly List<string> report = new List<string>();
     static int stage; static double waitUntil; static double firstTime;
+    static Vector3 boardPosition; static Quaternion boardRotation;
     static CourseSession session; static XRGrabInteractable ring; static CheckpointObjective[] cps;
     const string ReportPath = "/tmp/compass-course-checks.txt";
     [MenuItem("Tools/Compass Run/Run Course Integration Checks")]
@@ -57,6 +58,7 @@ public static class CourseIntegrationChecks
                 session=UnityEngine.Object.FindAnyObjectByType<CourseSession>();Check(session&&session.IsReady,"scene has ready course with three generated checkpoints");
                 cps=UnityEngine.Object.FindObjectsByType<CheckpointObjective>().OrderBy(c=>c.CheckpointId).ToArray();
                 ring=UnityEngine.Object.FindAnyObjectByType<CheckpointRing>().GetComponent<XRGrabInteractable>();
+                var board=session.GetComponentsInChildren<Canvas>(true).First(c=>c.name=="Course Start Station");boardPosition=board.transform.position;boardRotation=board.transform.rotation;
                 Check(session.State==CourseState.Preparing&&session.ElapsedSeconds==0,"timer waits for explicit start");
                 Check(!cps[0].GetComponent<RingSocketInteractor>().CanSelect((IXRSelectInteractable)ring),"checkpoint blocked before start");
                 Check(!UnityEngine.Object.FindAnyObjectByType<FogManager>().cp1Validat,"fog is not armed during preparation");
@@ -121,17 +123,26 @@ public static class CourseIntegrationChecks
             }
             if(stage==4)
             {
+                var origin=UnityEngine.Object.FindAnyObjectByType<XROrigin>();origin.transform.rotation*=Quaternion.Euler(0,30,0);
+                waitUntil=EditorApplication.timeSinceStartup+.3;stage=5;return;
+            }
+            if(stage==5)
+            {
+                var board=session.GetComponentsInChildren<Canvas>(true).First(c=>c.name=="Course Start Station");
+                Check(board.gameObject.activeInHierarchy&&Vector3.Distance(board.transform.position,boardPosition)<.01f&&Quaternion.Angle(board.transform.rotation,boardRotation)<.1f,"start board remains fixed after movement reset and head turn");
+                var hud=session.GetComponentsInChildren<Canvas>(true).First(c=>c.name=="Course Race HUD");var viewport=Camera.main.WorldToViewportPoint(hud.transform.position);
+                Check(viewport.x>.65f&&viewport.x<1f&&viewport.y>.65f&&viewport.y<1f,"race timer occupies top-right corner relative to current view");
                 var buttons=session.GetComponentsInChildren<UnityEngine.UI.Button>(true);
-                var restart=buttons.First(b=>b.name=="Reia");
+                var restart=buttons.First(b=>b.name=="Începe cursa");
                 var point=Camera.main.WorldToScreenPoint(restart.GetComponent<RectTransform>().TransformPoint(restart.GetComponent<RectTransform>().rect.center));
                 var pointer=new UnityEngine.EventSystems.PointerEventData(UnityEngine.EventSystems.EventSystem.current){position=point};
                 var hits=new List<UnityEngine.EventSystems.RaycastResult>();UnityEngine.EventSystems.EventSystem.current.RaycastAll(pointer,hits);
-                Check(hits.Count>0&&hits[0].gameObject==restart.gameObject,"mouse raycast reaches the compact restart control");
-                buttons.First(b=>b.name=="Reia").onClick.Invoke();
+                Check(hits.Count>0&&hits[0].gameObject==restart.gameObject,"mouse raycast reaches the fixed cabin panel");
+                buttons.First(b=>b.name=="Începe cursa").onClick.Invoke();
                 var confirmation=session.GetComponentsInChildren<UnityEngine.Canvas>(true).First(c=>c.name=="Course Restart Confirmation");
                 Check(confirmation.gameObject.activeInHierarchy,"restart requires explicit in-game confirmation");
                 buttons.First(b=>b.name=="Continuă cursa").onClick.Invoke();Check(!confirmation.gameObject.activeSelf&&session.State==CourseState.Running,"cancel restart preserves the attempt");
-                buttons.First(b=>b.name=="Reia").onClick.Invoke();buttons.First(b=>b.name=="Reia de la start").onClick.Invoke();
+                buttons.First(b=>b.name=="Începe cursa").onClick.Invoke();buttons.First(b=>b.name=="Reia de la start").onClick.Invoke();
                 Check(session.State==CourseState.Preparing&&!confirmation.gameObject.activeSelf,"confirmed restart returns to preparation");
                 File.WriteAllLines(ReportPath,report);Debug.Log("COURSE INTEGRATION CHECKS PASSED");
                 SessionState.SetBool("CourseChecksActive",false);EditorApplication.update-=Tick;EditorApplication.isPlaying=false;
