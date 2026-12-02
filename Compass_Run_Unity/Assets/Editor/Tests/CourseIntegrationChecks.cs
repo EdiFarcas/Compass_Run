@@ -18,6 +18,7 @@ public static class CourseIntegrationChecks
     static readonly List<string> report = new List<string>();
     static int stage; static double waitUntil; static double firstTime;
     static Vector3 boardPosition; static Quaternion boardRotation;
+    static Color32[] storedMapPixels;
     static CourseSession session; static XRGrabInteractable ring; static CheckpointObjective[] cps;
     const string ReportPath = "/tmp/compass-course-checks.txt";
     [MenuItem("Tools/Compass Run/Run Course Integration Checks")]
@@ -212,6 +213,62 @@ public static class CourseIntegrationChecks
             {
                 var storm=UnityEngine.Object.FindAnyObjectByType<StormManager>();
                 Check(!storm.IsStormActive&&!storm.sistemPloaie.isPlaying&&RenderSettings.skybox!=storm.skyboxFurtuna,"reset during storm clears effects and restores sky");
+                var inventory=UnityEngine.Object.FindAnyObjectByType<VRInventory>();
+                Check(inventory&&inventory.hotbarUI&&inventory.OccupiedCount==0,"inventory starts with one empty hotbar");
+                Check(inventory.equipAction.action.bindings.Any(b=>b.path=="<Keyboard>/g")&&inventory.nextItemAction.action.bindings.Any(b=>b.path=="<Keyboard>/n")&&inventory.storeAction.action.type==UnityEngine.InputSystem.InputActionType.Button,"inventory controls avoid course start and simulator Tab");
+                var map=UnityEngine.Object.FindAnyObjectByType<HandheldTrailMap>();var grab=map.GetComponent<XRGrabInteractable>();
+                var hand=inventory.rightHandInteractor;
+                hand.interactionManager.SelectEnter(hand,(IXRSelectInteractable)grab);
+                Check(inventory.TryStoreHeldItem()&&inventory.IsStored(grab)&&!grab.gameObject.activeSelf&&inventory.OccupiedCount==1,"real XR-held map stores in inventory");
+                Check(inventory.TryEquipSelectedSlot()&&grab.isSelected&&grab.gameObject.activeSelf,"stored map equips into controller");
+                waitUntil=EditorApplication.timeSinceStartup+.3;stage=20;return;
+            }
+            if(stage==20)
+            {
+                var inventory=UnityEngine.Object.FindAnyObjectByType<VRInventory>();var map=UnityEngine.Object.FindAnyObjectByType<HandheldTrailMap>();
+                Check(map.GetComponent<XRGrabInteractable>().isSelected,"equipped item remains in hand across XR updates");
+                Check(map.MapTexture&&map.GetComponentsInChildren<Renderer>().Any(r=>r.enabled),"equipped map keeps generated terrain texture");
+                Check(inventory.TryStoreHeldItem(),"equipped map can be stored again");
+                storedMapPixels=map.MapTexture.GetPixels32();
+                Check(session.TryStartSession(),"inventory equip does not accidentally start course");Select(0);
+                Check(inventory.TryEquipSelectedSlot(),"map can be retrieved after validating checkpoint while stored");
+                Check(!storedMapPixels.SequenceEqual(map.MapTexture.GetPixels32()),"map redraws checkpoint progress after retrieval");
+                var button=inventory.hotbarUI.GetComponentInChildren<UnityEngine.UI.Button>();
+                var canvas=button.GetComponentInParent<Canvas>();
+                Check(canvas.GetComponent<UnityEngine.UI.GraphicRaycaster>()&&canvas.GetComponent<UnityEngine.XR.Interaction.Toolkit.UI.TrackedDeviceGraphicRaycaster>(),"inventory supports mouse and XR UI raycasters");
+                var point=Camera.main.WorldToScreenPoint(button.GetComponent<RectTransform>().TransformPoint(button.GetComponent<RectTransform>().rect.center));
+                var pointer=new UnityEngine.EventSystems.PointerEventData(UnityEngine.EventSystems.EventSystem.current){position=point};
+                var hits=new List<UnityEngine.EventSystems.RaycastResult>();UnityEngine.EventSystems.EventSystem.current.RaycastAll(pointer,hits);
+                Check(hits.Count>0&&hits[0].gameObject.GetComponentInParent<CompassRun.Inventory.InventorySlotView>(),"mouse raycast reaches inventory slot at bottom of view");
+                var grab=map.GetComponent<XRGrabInteractable>();foreach(var selector in grab.interactorsSelecting.ToArray())grab.interactionManager.SelectExit(selector,grab);
+                waitUntil=EditorApplication.timeSinceStartup+.4;stage=21;return;
+            }
+            if(stage==21)
+            {
+                var inventory=UnityEngine.Object.FindAnyObjectByType<VRInventory>();
+                Check(inventory.OccupiedCount==0,"dropping item frees inventory slot");
+                var map=UnityEngine.Object.FindAnyObjectByType<HandheldTrailMap>();var grab=map.GetComponent<XRGrabInteractable>();
+                inventory.rightHandInteractor.interactionManager.SelectEnter(inventory.rightHandInteractor,(IXRSelectInteractable)grab);
+                Check(inventory.TryStoreHeldItem(),"map can be stored after a drop");
+                session.ResetSession();
+                Check(inventory.OccupiedCount==0&&grab.gameObject.activeSelf&&!grab.isSelected,"course reset empties inventory and reactivates stored equipment");
+                var offset=grab.transform.position-session.StartPosition;offset.y=0;
+                Check(offset.magnitude<15&&session.CanStartHere,"inventory reset returns equipment and player to cabin");
+                waitUntil=EditorApplication.timeSinceStartup+.3;stage=22;return;
+            }
+            if(stage==22)
+            {
+                var inventory=UnityEngine.Object.FindAnyObjectByType<VRInventory>();
+                var hand=inventory.rightHandInteractor;hand.interactionManager.SelectEnter(hand,(IXRSelectInteractable)ring);
+                Check(inventory.TryStoreHeldItem()&&inventory.TryEquipSelectedSlot(),"checkpoint ring can be stored and equipped");
+                Check(session.TryStartSession(),"course starts with equipped checkpoint ring");Select(0);
+                waitUntil=EditorApplication.timeSinceStartup+.4;stage=23;return;
+            }
+            if(stage==23)
+            {
+                var inventory=UnityEngine.Object.FindAnyObjectByType<VRInventory>();
+                Check(cps[0].IsCompleted&&ring.isSelected&&inventory.OccupiedCount==0,"socket validation frees ring inventory slot while keeping ring installed");
+                session.ResetSession();
                 File.WriteAllLines(ReportPath,report);Debug.Log("COURSE INTEGRATION CHECKS PASSED");
                 SessionState.SetBool("CourseChecksActive",false);EditorApplication.update-=Tick;EditorApplication.isPlaying=false;
             }

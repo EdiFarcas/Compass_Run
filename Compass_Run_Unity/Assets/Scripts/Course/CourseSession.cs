@@ -121,7 +121,7 @@ namespace CompassRun.Course
             spawnRotation = origin ? origin.transform.rotation : Quaternion.identity;
             if (!initialized)
             {
-                foreach (var grab in FindObjectsByType<XRGrabInteractable>())
+                foreach (var grab in FindObjectsByType<XRGrabInteractable>(FindObjectsInactive.Include, FindObjectsSortMode.None))
                 {
                     var body = grab.GetComponent<Rigidbody>();
                     equipment.Add(new EquipmentPose { grab = grab, parent = grab.transform.parent, position = grab.transform.localPosition,
@@ -219,6 +219,7 @@ namespace CompassRun.Course
             lastRejection = null;
             HasError = false;
             foreach (var cp in checkpoints) if (cp) { cp.ResetObjective(); var source = cp.GetComponent<AudioSource>(); if (source) source.Stop(); }
+            foreach (var inventory in FindObjectsByType<VRInventory>()) inventory.ResetInventory();
             foreach (var pose in equipment)
             {
                 if (!pose.grab) continue;

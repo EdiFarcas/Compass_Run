@@ -27,18 +27,49 @@ public sealed class HandheldTrailMap : MonoBehaviour
     {
         if (!generator) generator = FindAnyObjectByType<TrailGenerator>();
         if (generator) generator.Generated += Rebuild;
-        if (started) Rebuild();
+        if (texture && mappedMesh)
+        {
+            ApplyTextureToFace();
+            ResubscribeCheckpoints();
+            DrawMarkers();
+        }
+        else if (started)
+        {
+            Rebuild();
+        }
     }
     void Start() { started = true; if (!texture && generator && generator.keyPoints.Count == 5) Rebuild(); }
     void OnDisable()
     {
         if (generator) generator.Generated -= Rebuild;
         Unsubscribe();
+    }
+    void OnDestroy()
+    {
         if (faceFilter && mappedMesh) faceFilter.sharedMesh = originalMesh;
         if (faceRenderer && previousProperties != null) faceRenderer.SetPropertyBlock(previousProperties, materialIndex);
         if (mappedMesh) Destroy(mappedMesh);
         if (texture) Destroy(texture);
         mappedMesh = null; texture = null;
+    }
+    void ResubscribeCheckpoints()
+    {
+        Unsubscribe();
+        if (!generator) return;
+        foreach (var cp in generator.GetComponentsInChildren<CheckpointObjective>())
+        { checkpoints.Add(cp); cp.OnValidated.AddListener(DrawMarkers); }
+    }
+    void ApplyTextureToFace()
+    {
+        if (!faceRenderer || !texture) return;
+        if (faceFilter && mappedMesh && faceFilter.sharedMesh != mappedMesh)
+            faceFilter.sharedMesh = mappedMesh;
+        var properties = new MaterialPropertyBlock();
+        faceRenderer.GetPropertyBlock(properties, materialIndex);
+        properties.SetTexture("_BaseMap", texture);
+        properties.SetTexture("_MainTex", texture);
+        properties.SetColor("_BaseColor", Color.white);
+        faceRenderer.SetPropertyBlock(properties, materialIndex);
     }
     void Unsubscribe()
     {
@@ -49,9 +80,7 @@ public sealed class HandheldTrailMap : MonoBehaviour
     {
         if (!generator || !generator.terrain || generator.keyPoints.Count != 5) return;
         if (!mappedMesh && !PrepareFace()) return;
-        Unsubscribe();
-        foreach (var cp in generator.GetComponentsInChildren<CheckpointObjective>())
-        { checkpoints.Add(cp); cp.OnValidated.AddListener(DrawMarkers); }
+        ResubscribeCheckpoints();
         var td = generator.terrain.terrainData;
         terrainOrigin = generator.terrain.transform.position;
         terrainSize = td.size;
@@ -92,9 +121,7 @@ public sealed class HandheldTrailMap : MonoBehaviour
         terrainPixels = (Color32[])pixels.Clone();
         if (texture) Destroy(texture);
         texture = new Texture2D(width, height, TextureFormat.RGBA32, false) { name = "Current Trail Paper Map", wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
-        var properties = new MaterialPropertyBlock(); faceRenderer.GetPropertyBlock(properties, materialIndex);
-        properties.SetTexture("_BaseMap", texture); properties.SetTexture("_MainTex", texture); properties.SetColor("_BaseColor", Color.white);
-        faceRenderer.SetPropertyBlock(properties, materialIndex);
+        ApplyTextureToFace();
         GenerationCount++;
         DrawMarkers();
     }
@@ -111,9 +138,9 @@ public sealed class HandheldTrailMap : MonoBehaviour
             Vector3 normal = Vector3.zero;
             for (int i = 0; i < indices.Length; i += 3) normal += Vector3.Cross(vertices[indices[i + 1]] - vertices[indices[i]], vertices[indices[i + 2]] - vertices[indices[i]]);
             normal.Normalize();
-            Vector3 up = Vector3.ProjectOnPlane(faceFilter.transform.InverseTransformDirection(Vector3.forward), normal).normalized;
-            if (up.sqrMagnitude < .1f) up = Vector3.ProjectOnPlane(Vector3.up, normal).normalized;
-            Vector3 right = Vector3.ProjectOnPlane(faceFilter.transform.InverseTransformDirection(Vector3.right), normal);
+            Vector3 up = Vector3.ProjectOnPlane(faceFilter.transform.InverseTransformDirection(transform.forward), normal).normalized;
+            if (up.sqrMagnitude < .1f) up = Vector3.ProjectOnPlane(faceFilter.transform.InverseTransformDirection(transform.up), normal).normalized;
+            Vector3 right = Vector3.ProjectOnPlane(faceFilter.transform.InverseTransformDirection(transform.right), normal);
             right = Vector3.ProjectOnPlane(right, up).normalized;
             if (right.sqrMagnitude < .1f) right = Vector3.Cross(up, normal).normalized;
             float minX = float.PositiveInfinity, minY = minX, maxX = float.NegativeInfinity, maxY = maxX;
@@ -133,7 +160,7 @@ public sealed class HandheldTrailMap : MonoBehaviour
 
     void DrawMarkers()
     {
-        if (!texture || terrainPixels == null) return;
+        if (!texture || terrainPixels == null || !generator || generator.keyPoints.Count == 0) return;
         Array.Copy(terrainPixels, pixels, pixels.Length);
         var start = WorldToPixel(generator.transform.TransformPoint(generator.keyPoints[0])); var red = new Color32(170, 35, 60, 255);
         Line(start + new Vector2Int(0, 14), start + new Vector2Int(-12, -10), red, 3); Line(start + new Vector2Int(-12, -10), start + new Vector2Int(12, -10), red, 3); Line(start + new Vector2Int(12, -10), start + new Vector2Int(0, 14), red, 3);
