@@ -149,6 +149,11 @@ namespace CompassRun.Course
             lastRejection = key;
             feedback.PlayOneShot(errorSound);
         }
+        public void NotifyHazard(string message)
+        {
+            if (State != CourseState.Running) return;
+            Message = message; HasError = true;
+        }
         void CheckpointAccepted()
         {
             if (State != CourseState.Running || CompletedCount >= 3 || !checkpoints[CompletedCount].IsCompleted) return;
@@ -239,6 +244,7 @@ namespace CompassRun.Course
                 if (controller) controller.enabled = enabledBefore;
             }
             if (survival) { survival.ResetSurvivalState(); survival.SessionPaused = true; }
+            foreach (var storm in FindObjectsByType<StormManager>()) storm.ResetHazard();
             foreach (var fog in FindObjectsByType<FogManager>()) fog.ResetHazard();
             if (cycle) { cycle.timeOfDay = initialTimeOfDay; cycle.ApplyTimeOfDay(); }
             foreach (var map in FindObjectsByType<HandheldTrailMap>()) map.RefreshProgress();

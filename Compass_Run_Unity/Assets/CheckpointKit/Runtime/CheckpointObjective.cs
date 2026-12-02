@@ -41,6 +41,7 @@ namespace CompassRun.Checkpoints
             if (CheckpointId.ToString() == "CP1")
             {
                 GameObject.Find("Manager_Ceata")?.SendMessage("MarcheazaCP1Validat", SendMessageOptions.DontRequireReceiver);
+                GameObject.Find("Manager_Furtuna")?.SendMessage("MarcheazaCP1Validat", SendMessageOptions.DontRequireReceiver);
             }
 
             onValidated.Invoke();

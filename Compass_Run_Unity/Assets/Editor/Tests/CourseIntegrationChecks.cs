@@ -169,6 +169,49 @@ public static class CourseIntegrationChecks
                     offset=map.transform.position-session.StartPosition;offset.y=0;
                     Check(offset.magnitude<15f,"seed "+seed+": equipment follows cabin after regeneration");
                 }
+                var cycle=UnityEngine.Object.FindAnyObjectByType<DayNightCycle>();cycle.advanceTime=false;cycle.timeOfDay=12;cycle.ApplyTimeOfDay();
+                session.TryStartSession();cps=UnityEngine.Object.FindObjectsByType<CheckpointObjective>().OrderBy(c=>c.CheckpointId).ToArray();Select(0);
+                Move(Vector3.Lerp(cps[0].transform.position,cps[1].transform.position,.6f));
+                waitUntil=EditorApplication.timeSinceStartup+.4;stage=6;return;
+            }
+            if(stage==6)
+            {
+                var storm=UnityEngine.Object.FindAnyObjectByType<StormManager>();
+                Check(storm&&storm.cp1Validat&&storm.IsStormActive,"validated CP1 and course progress trigger storm: active="+storm.IsStormActive+" armed="+storm.cp1Validat+" finished="+storm.IsHazardFinished+" state="+session.State+" player="+storm.jucator.position+" cp1="+storm.cp1.position+" cp2="+storm.cp2.position);
+                Check(storm.sistemPloaie&&storm.sistemPloaie.isPlaying&&RenderSettings.skybox==storm.skyboxFurtuna,"storm starts rain and overcast sky");
+                firstTime=UnityEngine.Object.FindAnyObjectByType<DayNightCycle>().sun.intensity;
+                waitUntil=EditorApplication.timeSinceStartup+.4;stage=7;return;
+            }
+            if(stage==7)
+            {
+                var cycle=UnityEngine.Object.FindAnyObjectByType<DayNightCycle>();
+                Check(firstTime>.01&&Mathf.Abs(cycle.sun.intensity-(float)firstTime)<.001f,"storm lighting stays stable across frames");
+                Move(cps[1].transform.position);waitUntil=EditorApplication.timeSinceStartup+.3;stage=8;return;
+            }
+            if(stage==8)
+            {
+                var storm=UnityEngine.Object.FindAnyObjectByType<StormManager>();var cycle=UnityEngine.Object.FindAnyObjectByType<DayNightCycle>();
+                Check(!storm.IsStormActive&&storm.IsHazardFinished&&!storm.sistemPloaie.isPlaying,"CP2 shelter stops storm and rain");
+                Check(RenderSettings.skybox!=storm.skyboxFurtuna&&Mathf.Abs(cycle.sun.intensity-cycle.daylightIntensity)<.001f,"shelter restores current daylight and sky");
+                session.ResetSession();
+                Check(!storm.cp1Validat&&!storm.IsHazardFinished&&!storm.IsStormActive,"course reset rearms storm with clean state");
+                waitUntil=EditorApplication.timeSinceStartup+.3;stage=81;return;
+            }
+            if(stage==81)
+            {
+                Check(session.TryStartSession(),"weather replay starts at cabin: "+Camera.main.transform.position+" start="+session.StartPosition);Select(0);Check(cps[0].IsCompleted,"weather replay validates CP1");Move(Vector3.Lerp(cps[0].transform.position,cps[1].transform.position,.6f));
+                waitUntil=EditorApplication.timeSinceStartup+.3;stage=9;return;
+            }
+            if(stage==9)
+            {
+                var storm=UnityEngine.Object.FindAnyObjectByType<StormManager>();
+                Check(storm.IsStormActive,"storm triggers again on second attempt");
+                session.ResetSession();waitUntil=EditorApplication.timeSinceStartup+.3;stage=10;return;
+            }
+            if(stage==10)
+            {
+                var storm=UnityEngine.Object.FindAnyObjectByType<StormManager>();
+                Check(!storm.IsStormActive&&!storm.sistemPloaie.isPlaying&&RenderSettings.skybox!=storm.skyboxFurtuna,"reset during storm clears effects and restores sky");
                 File.WriteAllLines(ReportPath,report);Debug.Log("COURSE INTEGRATION CHECKS PASSED");
                 SessionState.SetBool("CourseChecksActive",false);EditorApplication.update-=Tick;EditorApplication.isPlaying=false;
             }

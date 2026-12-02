@@ -1,5 +1,6 @@
 using System.Collections;
 using UnityEngine;
+using CompassRun.Checkpoints;
 
 public class FogManager : MonoBehaviour
 {
@@ -90,24 +91,13 @@ public class FogManager : MonoBehaviour
 
     private void CautaCheckpointuri()
     {
-        if (cp1 == null)
+        var generator = FindAnyObjectByType<TrailGenerator>();
+        if (!generator) return;
+        // Imported models also contain CP1/CP2 names. Resolve the playable socket objectives.
+        foreach (var objective in generator.GetComponentsInChildren<CheckpointObjective>())
         {
-            GameObject objCP1 = GameObject.Find("CP1");
-            if (objCP1 != null)
-            {
-                cp1 = objCP1.transform;
-                Debug.Log("[FogManager] Am gasit CP1 generat la pozitia: " + cp1.position);
-            }
-        }
-
-        if (cp2 == null)
-        {
-            GameObject objCP2 = GameObject.Find("CP2");
-            if (objCP2 != null)
-            {
-                cp2 = objCP2.transform;
-                Debug.Log("[FogManager] Am gasit CP2 generat la pozitia: " + cp2.position);
-            }
+            if (objective.CheckpointId == "CP1") cp1 = objective.transform;
+            if (objective.CheckpointId == "CP2") cp2 = objective.transform;
         }
     }
 
