@@ -56,6 +56,21 @@ public static class CourseIntegrationChecks
             if(stage==0)
             {
                 session=UnityEngine.Object.FindAnyObjectByType<CourseSession>();Check(session&&session.IsReady,"scene has ready course with three generated checkpoints");
+                var gen=UnityEngine.Object.FindAnyObjectByType<TrailGenerator>();
+                var head=Camera.main.transform.position;var delta=head-session.StartPosition;delta.y=0;
+                Check(delta.magnitude<.15f,"actual tracked head starts inside the start zone");
+                var cabinDelta=session.StartPosition-gen.firstCheckpointCabin.position;cabinDelta.y=0;
+                Check(cabinDelta.magnitude<=12f&&gen.IsStartPositionClear(session.StartPosition),"start is near the cabin and outside solid colliders");
+                var cabinRenderers=gen.firstCheckpointCabin.GetComponentsInChildren<Renderer>();
+                var cabinBounds=cabinRenderers[0].bounds;foreach(var renderer in cabinRenderers)cabinBounds.Encapsulate(renderer.bounds);
+                var nearest=cabinBounds.ClosestPoint(new Vector3(session.StartPosition.x,cabinBounds.center.y,session.StartPosition.z));
+                var cabinVisualDelta=nearest-session.StartPosition;cabinVisualDelta.y=0;
+                Check(cabinVisualDelta.magnitude<=10f,"spawn is near the visible cabin geometry, not only its pivot");
+                var cameraTransform=Camera.main.transform;var savedLocal=cameraTransform.localPosition;
+                cameraTransform.localPosition+=new Vector3(7,0,9);gen.PositionPlayerAtStart();
+                delta=cameraTransform.position-session.StartPosition;delta.y=0;
+                Check(delta.magnitude<.15f,"spawn compensates for nonzero simulator head offset");
+                cameraTransform.localPosition=savedLocal;gen.PositionPlayerAtStart();
                 cps=UnityEngine.Object.FindObjectsByType<CheckpointObjective>().OrderBy(c=>c.CheckpointId).ToArray();
                 ring=UnityEngine.Object.FindAnyObjectByType<CheckpointRing>().GetComponent<XRGrabInteractable>();
                 var board=session.GetComponentsInChildren<Canvas>(true).First(c=>c.name=="Course Start Station");boardPosition=board.transform.position;boardRotation=board.transform.rotation;
@@ -144,6 +159,16 @@ public static class CourseIntegrationChecks
                 buttons.First(b=>b.name=="Continuă cursa").onClick.Invoke();Check(!confirmation.gameObject.activeSelf&&session.State==CourseState.Running,"cancel restart preserves the attempt");
                 buttons.First(b=>b.name=="Începe cursa").onClick.Invoke();buttons.First(b=>b.name=="Reia de la start").onClick.Invoke();
                 Check(session.State==CourseState.Preparing&&!confirmation.gameObject.activeSelf,"confirmed restart returns to preparation");
+                var generator=UnityEngine.Object.FindAnyObjectByType<TrailGenerator>();
+                foreach(int seed in new[]{13,42,1125})
+                {
+                    generator.seed=seed;generator.Generate();
+                    var offset=session.StartPosition-generator.firstCheckpointCabin.position;offset.y=0;
+                    Check(session.CanStartHere&&offset.magnitude<=12f&&generator.IsStartPositionClear(session.StartPosition),"seed "+seed+": clear tracked spawn next to cabin");
+                    var map=UnityEngine.Object.FindAnyObjectByType<HandheldTrailMap>();
+                    offset=map.transform.position-session.StartPosition;offset.y=0;
+                    Check(offset.magnitude<15f,"seed "+seed+": equipment follows cabin after regeneration");
+                }
                 File.WriteAllLines(ReportPath,report);Debug.Log("COURSE INTEGRATION CHECKS PASSED");
                 SessionState.SetBool("CourseChecksActive",false);EditorApplication.update-=Tick;EditorApplication.isPlaying=false;
             }

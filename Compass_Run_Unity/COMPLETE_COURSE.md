@@ -32,7 +32,7 @@ Cu Play oprit și scena salvată: **Tools → Compass Run → Run Course Integra
 
 Verificări: start explicit și limitat la zonă, ordine CP, feedback, selecție XR, inel fixat între actualizări, timpi intermediari, sosire prematură respinsă, cronometru fixat, resetarea resurselor/inelelor/hărții/ceții, anularea ceții întârziate și reluarea după moarte.
 
-Rezultat la 2 decembrie 2026: **42 de verificări automate trecute**, plus start cu tasta E și start/resetare prin click în Game View verificate vizual. Integrarea inventarului/furtunii și interacțiunea pe cască rămân pentru testele ulterioare.
+Rezultat la 2 decembrie 2026: **52 de verificări automate trecute**, plus start cu tasta E și start/resetare prin click în Game View verificate vizual. Integrarea inventarului/furtunii și interacțiunea pe cască rămân pentru testele ulterioare.
 
 
 ## Interfața rafinată
@@ -46,3 +46,10 @@ Rezultat la 2 decembrie 2026: **42 de verificări automate trecute**, plus start
 - Testele includ apariția rezultatelor, cele patru segmente, butonul de start, țintirea cu mouse-ul a butonului Reia, anularea și confirmarea reluării.
 
 Testele includ fixarea panoului în lumea jocului după deplasare/resetare/rotirea capului și poziția cronometrului în colțul dreapta-sus. Pe PC ancorarea se adaptează raportului de aspect, iar pe cască folosește un offset în zona vizuală confortabilă.
+
+
+## Start sigur lângă cabană
+
+Poziția efectivă a capului este aliniată cu startul, inclusiv după inițializarea tracking-ului. Generatorul caută o poziție liberă în poiana cabanei, verifică o capsulă de jucător și volumele mesh-urilor concave și exclude stâncile de margine care intră în poiană. Cabana și echipamentul se mută folosind ancora propriului grup, independent de deplasarea rig-ului. Resetarea echipamentului păstrează coordonatele locale față de cabană.
+
+Verificate: apropierea de geometria vizibilă a cabanei, absența coliziunilor, offset HMD simulat, resetare și regenerare cu seed-urile 13, 42 și 1125. Aceste verificări nu înlocuiesc parcurgerea pe cască.

@@ -101,6 +101,9 @@ public class TrailGenerator : MonoBehaviour
     public List<Trail> trails = new List<Trail>();
     public List<Vector3> keyPoints = new List<Vector3>();
 
+    Transform startLayoutRoot;
+    Vector3 layoutSpawnLocal;
+    bool capturedStartLayout;
     System.Random rng;
     float R(float a, float b) { return a + (float)rng.NextDouble() * (b - a); }
 
@@ -135,18 +138,84 @@ public class TrailGenerator : MonoBehaviour
         BuildBoundaryWalls();
         PlaceStartArea();
         SpawnProps();
+        if (!ResolveSafeStart()) return;
         Generated?.Invoke();
     }
 
     void PlaceStartArea()
     {
         if (!playerRig) return;
-        Vector3 offset = Ground(keyPoints[0]) - playerRig.position;
-        offset.y += 0.05f;
-        playerRig.position += offset;
-        if (moveToStart == null) return;
-        foreach (var t in moveToStart)
-            if (t && t != playerRig) t.position += offset;
+        if (!capturedStartLayout && moveToStart != null)
+        {
+            foreach (var t in moveToStart) if (t && t != playerRig) { startLayoutRoot = t; break; }
+            if (startLayoutRoot)
+            {
+                layoutSpawnLocal = startLayoutRoot.InverseTransformPoint(playerRig.position);
+                capturedStartLayout = true;
+            }
+        }
+        // Move the cabin/equipment from their own layout anchor, never from a rig that the player has moved.
+        Vector3 anchor = startLayoutRoot ? startLayoutRoot.TransformPoint(layoutSpawnLocal) : playerRig.position;
+        Vector3 offset = Ground(keyPoints[0]) + Vector3.up * .05f - anchor;
+        if (moveToStart != null)
+            foreach (var t in moveToStart) if (t && t != playerRig) t.position += offset;
+    }
+
+    bool ResolveSafeStart()
+    {
+        Physics.SyncTransforms();
+        Vector3 preferred = Ground(keyPoints[0]);
+        // Search within the cleared cabin area rather than accepting a blocked random point.
+        for (int ring = 0; ring <= 10; ring++)
+        {
+            int samples = ring == 0 ? 1 : 32;
+            for (int i = 0; i < samples; i++)
+            {
+                float angle = i * Mathf.PI * 2f / samples;
+                Vector3 candidate = Ground(transform.InverseTransformPoint(preferred + new Vector3(Mathf.Cos(angle),0,Mathf.Sin(angle))*ring));
+                if (firstCheckpointCabin)
+                {
+                    Vector3 delta = candidate-firstCheckpointCabin.position; delta.y=0;
+                    if (delta.sqrMagnitude > 12f*12f) continue;
+                }
+                if (!IsStartPositionClear(candidate)) continue;
+                keyPoints[0] = transform.InverseTransformPoint(candidate);
+                PositionPlayerAtStart();
+                return true;
+            }
+        }
+        Debug.LogError("Nu există un loc liber lângă cabană pentru start. Cursa nu a fost pornită.", this);
+        return false;
+    }
+
+    public bool IsStartPositionClear(Vector3 ground)
+    {
+        var bottom=ground+Vector3.up*.45f;
+        var top=ground+Vector3.up*1.65f;
+        foreach(var collider in Physics.OverlapCapsule(bottom,top,.35f,~0,QueryTriggerInteraction.Ignore))
+            if (!(collider is TerrainCollider) && (!playerRig || !collider.transform.IsChildOf(playerRig))) return false;
+        // A capsule entirely inside a concave rock mesh may not intersect its triangles. Reject its bounds too.
+        var bodyBounds=new Bounds(ground+Vector3.up*1.05f,new Vector3(.7f,1.9f,.7f));
+        foreach(var mesh in FindObjectsByType<MeshCollider>())
+            if(!mesh.isTrigger&&!mesh.convex&&mesh.enabled&&mesh.gameObject.activeInHierarchy&&
+                (!playerRig||!mesh.transform.IsChildOf(playerRig))&&mesh.bounds.Intersects(bodyBounds)) return false;
+        return true;
+    }
+
+    public void PositionPlayerAtStart()
+    {
+        if(!playerRig||keyPoints.Count==0)return;
+        var origin=playerRig.GetComponent<Unity.XR.CoreUtils.XROrigin>();
+        var camera=origin&&origin.Camera?origin.Camera:Camera.main;
+        var controller=playerRig.GetComponent<CharacterController>();
+        bool wasEnabled=controller&&controller.enabled;
+        if(controller)controller.enabled=false;
+        var ground=Ground(keyPoints[0]);
+        // Keep the tracked headset's physical height, but align its actual XZ position with the safe spawn.
+        var head=camera?camera.transform.position:playerRig.position;
+        playerRig.position+=new Vector3(ground.x-head.x,ground.y+.05f-playerRig.position.y,ground.z-head.z);
+        if(controller)controller.enabled=wasEnabled;
+        Physics.SyncTransforms();
     }
 
     bool BuildGraph()
@@ -548,6 +617,15 @@ public class TrailGenerator : MonoBehaviour
             float minGroundY = SampleMinGroundHeight(b);
             float deltaY = (minGroundY - borderRockSinkDepth) - b.min.y;
             rock.transform.position += new Vector3(0f, deltaY, 0f);
+            // Large wall meshes can extend far beyond their pivot into the cabin clearing.
+            Vector3 start = Ground(keyPoints[0]);
+            float dx = Mathf.Max(b.min.x-start.x,0f,start.x-b.max.x);
+            float dz = Mathf.Max(b.min.z-start.z,0f,start.z-b.max.z);
+            if (dx*dx+dz*dz < Mathf.Pow(startClearingRadius+4f,2))
+            {
+                rock.SetActive(false);
+                if (Application.isPlaying) Destroy(rock); else DestroyImmediate(rock);
+            }
         }
         else
         {

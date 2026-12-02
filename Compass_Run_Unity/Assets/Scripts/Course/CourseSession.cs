@@ -80,10 +80,19 @@ namespace CompassRun.Course
             }
         }
         void OnEnable() { if (generator) generator.Generated += BindCourse; }
-        void Start()
+        System.Collections.IEnumerator Start()
         {
             if (!initialized && generator && generator.GetComponentsInChildren<CheckpointObjective>().Length == 3) BindCourse();
             gameObject.AddComponent<CourseSessionUI>();
+            // Device Simulator / HMD tracking initializes after scene Start callbacks.
+            yield return null;
+            yield return new WaitForEndOfFrame();
+            if(initialized && State==CourseState.Preparing && generator)
+            {
+                generator.PositionPlayerAtStart();
+                spawnHead=playerCamera?playerCamera.transform.position:spawnHead;
+                spawnOrigin=origin?origin.transform.position:spawnOrigin;
+            }
         }
         void OnDisable()
         {
@@ -115,8 +124,8 @@ namespace CompassRun.Course
                 foreach (var grab in FindObjectsByType<XRGrabInteractable>())
                 {
                     var body = grab.GetComponent<Rigidbody>();
-                    equipment.Add(new EquipmentPose { grab = grab, parent = grab.transform.parent, position = grab.transform.position,
-                        rotation = grab.transform.rotation, kinematic = body && body.isKinematic });
+                    equipment.Add(new EquipmentPose { grab = grab, parent = grab.transform.parent, position = grab.transform.localPosition,
+                        rotation = grab.transform.localRotation, kinematic = body && body.isKinematic });
                 }
             }
             BuildZones();
@@ -211,8 +220,9 @@ namespace CompassRun.Course
                 var grab = pose.grab;
                 if (grab.interactionManager)
                     foreach (var selector in grab.interactorsSelecting.ToArray()) grab.interactionManager.SelectExit(selector, grab);
-                grab.transform.SetParent(pose.parent, true);
-                grab.transform.SetPositionAndRotation(pose.position, pose.rotation);
+                grab.transform.SetParent(pose.parent, false);
+                grab.transform.localPosition = pose.position;
+                grab.transform.localRotation = pose.rotation;
                 var body = grab.GetComponent<Rigidbody>();
                 if (body) { body.isKinematic = false; body.linearVelocity = Vector3.zero; body.angularVelocity = Vector3.zero; body.isKinematic = pose.kinematic; body.Sleep(); }
                 foreach (var audio in grab.GetComponentsInChildren<AudioSource>()) audio.Stop();
