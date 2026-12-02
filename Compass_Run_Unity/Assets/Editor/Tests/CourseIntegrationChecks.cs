@@ -49,7 +49,7 @@ public static class CourseIntegrationChecks
     }
     static void Tick()
     {
-        if(!EditorApplication.isPlaying||Time.timeSinceLevelLoad<4||EditorApplication.timeSinceStartup<waitUntil)return;
+        if(EditorApplication.isPaused||!EditorApplication.isPlaying||Time.timeSinceLevelLoad<4||EditorApplication.timeSinceStartup<waitUntil)return;
         try
         {
             if(stage==0)
@@ -88,6 +88,9 @@ public static class CourseIntegrationChecks
             }
             if(stage==2)
             {
+                var resultCanvas=session.GetComponentsInChildren<UnityEngine.Canvas>(true).First(c=>c.name=="Course Results");
+                Check(resultCanvas.gameObject.activeInHierarchy,"results sheet appears after finishing");
+                Check(resultCanvas.GetComponentsInChildren<TMPro.TMP_Text>().Any(t=>t.text.Contains("Sosire")&&t.text.Contains("CP3")),"results contain every sector including final leg");
                 Check(session.ElapsedSeconds==firstTime,"result clock is frozen");
                 var survival=UnityEngine.Object.FindAnyObjectByType<SurvivalManager>();survival.SetHunger(0);survival.TakeDamage(2);
                 var map=UnityEngine.Object.FindAnyObjectByType<HandheldTrailMap>();var before=map.MapTexture.GetPixels32();
@@ -112,6 +115,24 @@ public static class CourseIntegrationChecks
                 Check(session.TryStartSession(),"second attempt can start");survival.SetHealth(0);
                 Check(session.State==CourseState.Failed,"death ends current attempt");
                 session.ResetSession();Check(session.State==CourseState.Preparing&&!survival.IsDead,"reset after death recovers session");
+                var buttons=session.GetComponentsInChildren<UnityEngine.UI.Button>(true);
+                buttons.First(b=>b.name=="Începe cursa").onClick.Invoke();Check(session.State==CourseState.Running,"start station button starts session");
+                waitUntil=EditorApplication.timeSinceStartup+.3;stage=4;return;
+            }
+            if(stage==4)
+            {
+                var buttons=session.GetComponentsInChildren<UnityEngine.UI.Button>(true);
+                var restart=buttons.First(b=>b.name=="Reia");
+                var point=Camera.main.WorldToScreenPoint(restart.GetComponent<RectTransform>().TransformPoint(restart.GetComponent<RectTransform>().rect.center));
+                var pointer=new UnityEngine.EventSystems.PointerEventData(UnityEngine.EventSystems.EventSystem.current){position=point};
+                var hits=new List<UnityEngine.EventSystems.RaycastResult>();UnityEngine.EventSystems.EventSystem.current.RaycastAll(pointer,hits);
+                Check(hits.Count>0&&hits[0].gameObject==restart.gameObject,"mouse raycast reaches the compact restart control");
+                buttons.First(b=>b.name=="Reia").onClick.Invoke();
+                var confirmation=session.GetComponentsInChildren<UnityEngine.Canvas>(true).First(c=>c.name=="Course Restart Confirmation");
+                Check(confirmation.gameObject.activeInHierarchy,"restart requires explicit in-game confirmation");
+                buttons.First(b=>b.name=="Continuă cursa").onClick.Invoke();Check(!confirmation.gameObject.activeSelf&&session.State==CourseState.Running,"cancel restart preserves the attempt");
+                buttons.First(b=>b.name=="Reia").onClick.Invoke();buttons.First(b=>b.name=="Reia de la start").onClick.Invoke();
+                Check(session.State==CourseState.Preparing&&!confirmation.gameObject.activeSelf,"confirmed restart returns to preparation");
                 File.WriteAllLines(ReportPath,report);Debug.Log("COURSE INTEGRATION CHECKS PASSED");
                 SessionState.SetBool("CourseChecksActive",false);EditorApplication.update-=Tick;EditorApplication.isPlaying=false;
             }

@@ -24,6 +24,7 @@ namespace CompassRun.Course
         public Vector3 StartPosition { get; private set; }
         public Vector3 FinishPosition { get; private set; }
         public string Message { get; private set; }
+        public bool HasError { get; private set; }
         public bool IsReady => checkpoints.Count == 3;
         public bool CanStartHere => IsReady && InZone(StartPosition);
         public event Action OnReset;
@@ -134,6 +135,7 @@ namespace CompassRun.Course
         void Reject(string key, string reason)
         {
             Message = reason;
+            HasError = true;
             if (lastRejection == key) return;
             lastRejection = key;
             feedback.PlayOneShot(errorSound);
@@ -144,6 +146,7 @@ namespace CompassRun.Course
             splits.Add(ElapsedSeconds);
             CompletedCount++;
             lastRejection = null;
+            HasError = false;
             Message = CompletedCount < 3 ? "CP" + CompletedCount + " validat. Urmează CP" + (CompletedCount + 1) + "." :
                 "CP3 validat. Mergi la SOSIRE (cercul dublu de pe hartă).";
         }
@@ -155,6 +158,7 @@ namespace CompassRun.Course
             if (survival) survival.SessionPaused = false;
             Message = "Cursa a început. Găsește CP1.";
             lastRejection = null;
+            HasError = false;
             feedback.PlayOneShot(startSound);
             OnStarted?.Invoke();
             return true;
@@ -166,6 +170,7 @@ namespace CompassRun.Course
             stoppedAt = ElapsedSeconds;
             State = CourseState.Finished;
             if (survival) survival.SessionPaused = true;
+            HasError = false;
             Message = "Traseu încheiat! Poți consulta timpii sau relua aceeași cursă.";
             feedback.PlayOneShot(finishSound);
             OnFinished?.Invoke();
@@ -187,6 +192,7 @@ namespace CompassRun.Course
         {
             if (State != CourseState.Running) return;
             stoppedAt = ElapsedSeconds; State = CourseState.Failed;
+            HasError = true;
             Message = "Încercare încheiată: ai rămas fără viață.";
             survival.SessionPaused = true;
         }
@@ -197,6 +203,7 @@ namespace CompassRun.Course
             resetting = true;
             State = CourseState.Preparing; CompletedCount = 0; splits.Clear(); startedAt = stoppedAt = 0;
             lastRejection = null;
+            HasError = false;
             foreach (var cp in checkpoints) if (cp) { cp.ResetObjective(); var source = cp.GetComponent<AudioSource>(); if (source) source.Stop(); }
             foreach (var pose in equipment)
             {
@@ -247,19 +254,47 @@ namespace CompassRun.Course
         }
         void Zone(string label, Vector3 position, Color color)
         {
-            var go = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-            go.name = label + " - zona 2.5m"; go.transform.SetParent(zones.transform);
-            go.transform.position = position + Vector3.up * .03f; go.transform.localScale = new Vector3(5,.025f,5);
-            Destroy(go.GetComponent<Collider>());
-            var renderer = go.GetComponent<Renderer>(); renderer.sharedMaterial = zoneMaterial;
-            var block = new MaterialPropertyBlock(); block.SetColor("_BaseColor",color); renderer.SetPropertyBlock(block);
-            var sign = new GameObject(label); sign.transform.SetParent(zones.transform); sign.transform.position = position + Vector3.up * 2.5f;
-            var text = sign.AddComponent<TMPro.TextMeshPro>(); text.text = label; text.fontSize = 9; text.alignment = TMPro.TextAlignmentOptions.Center;
-            text.color = color; text.rectTransform.sizeDelta = new Vector2(5,1);
-            // Fixed signs face the approach along the final trail segment / start view.
-            var dir = label == "START" && playerCamera ? position - playerCamera.transform.position :
-                generator.transform.TransformPoint(generator.keyPoints[4] - generator.keyPoints[3]);
-            dir.y = 0; if (dir.sqrMagnitude > .01f) sign.transform.rotation = Quaternion.LookRotation(dir);
+            var direction = label == "START" && playerCamera
+                ? Vector3.ProjectOnPlane(playerCamera.transform.forward, Vector3.up)
+                : generator.transform.TransformVector(generator.keyPoints[4] - generator.keyPoints[3]);
+            direction.y = 0;
+            if (direction.sqrMagnitude < .01f) direction = Vector3.forward;
+            direction.Normalize();
+            var right = Vector3.Cross(Vector3.up, direction);
+            foreach (float side in new[] { -1f, 1f })
+            {
+                var foot = position + right * 2.45f * side;
+                if (generator.terrain) foot.y = generator.terrain.SampleHeight(foot) + generator.terrain.transform.position.y;
+                for (int stripe = 0; stripe < 6; stripe++)
+                    Beam(label + " stâlp", foot + Vector3.up * (.25f + stripe * .5f), new Vector3(.12f,.5f,.12f),
+                        stripe % 2 == 0 ? color : Color.white, Quaternion.identity);
+            }
+            Beam(label + " traversă", position + Vector3.up * 3f, new Vector3(5.05f,.12f,.12f), color, Quaternion.LookRotation(direction));
+            var sign = new GameObject(label + " indicator"); sign.transform.SetParent(zones.transform);
+            sign.transform.position = position + Vector3.up * 3.45f;
+            sign.transform.rotation = Quaternion.LookRotation(direction);
+            var text = sign.AddComponent<TMPro.TextMeshPro>(); text.text = label; text.fontSize = 9;
+            text.fontStyle = TMPro.FontStyles.Bold; text.alignment = TMPro.TextAlignmentOptions.Center;
+            text.color = Color.white; text.rectTransform.sizeDelta = new Vector2(6,1);
+            var lineObject = new GameObject(label + " contur"); lineObject.transform.SetParent(zones.transform);
+            var line = lineObject.AddComponent<LineRenderer>(); line.sharedMaterial = zoneMaterial;
+            line.loop = true; line.positionCount = 64; line.widthMultiplier = .06f; line.generateLightingData = true;
+            var properties = new MaterialPropertyBlock(); properties.SetColor("_BaseColor",color); line.SetPropertyBlock(properties);
+            for (int i = 0; i < 64; i++)
+            {
+                float angle = i * Mathf.PI * 2 / 64;
+                var point = position + new Vector3(Mathf.Cos(angle),0,Mathf.Sin(angle))*2.5f;
+                if (generator.terrain) point.y = generator.terrain.SampleHeight(point) + generator.terrain.transform.position.y;
+                line.SetPosition(i,point + Vector3.up*.08f);
+            }
+        }
+        void Beam(string name, Vector3 position, Vector3 scale, Color color, Quaternion rotation)
+        {
+            var beam = GameObject.CreatePrimitive(PrimitiveType.Cube); beam.name = name;
+            beam.transform.SetParent(zones.transform); beam.transform.SetPositionAndRotation(position,rotation); beam.transform.localScale = scale;
+            Destroy(beam.GetComponent<Collider>());
+            var renderer = beam.GetComponent<Renderer>(); renderer.sharedMaterial = zoneMaterial;
+            var properties = new MaterialPropertyBlock(); properties.SetColor("_BaseColor",color); renderer.SetPropertyBlock(properties);
         }
         AudioClip Tone(float hz, float duration)
         {

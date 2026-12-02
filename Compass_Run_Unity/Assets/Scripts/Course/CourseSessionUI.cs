@@ -1,5 +1,4 @@
 using System;
-using System.Text;
 using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -8,74 +7,176 @@ using UnityEngine.XR.Interaction.Toolkit.UI;
 
 namespace CompassRun.Course
 {
-    /// <summary>World-space controls for controller rays and mouse. E is a nearby desktop start shortcut.</summary>
+    /// <summary>Start station, compact racing HUD, and a separate results sheet. All controls support mouse and XR rays.</summary>
     public sealed class CourseSessionUI : MonoBehaviour
     {
+        static readonly Color Ink = new Color(.035f,.09f,.08f,.97f);
+        static readonly Color Muted = new Color(.67f,.77f,.72f);
+        static readonly Color Accent = new Color(.32f,.88f,.63f);
+        static readonly Color Orange = new Color(1f,.62f,.3f);
         CourseSession session;
-        RectTransform panel;
-        Canvas canvas;
-        TMP_Text status, message, times;
+        RectTransform startPanel, hud, results, confirm;
+        Canvas[] canvases;
+        TMP_Text clock, goal, toast, startHint, total, resultRows;
+        Image toastBackground;
+        readonly Image[] progress = new Image[3];
         Button startButton;
-        string lastText;
+        CourseState displayedState = (CourseState)(-1);
+        string displayedMessage;
+        float toastUntil, nextClockRefresh;
+        bool confirming;
+
         void Start()
         {
             session = GetComponent<CourseSession>();
-            var go = new GameObject("Course HUD", typeof(RectTransform),typeof(Canvas),typeof(GraphicRaycaster),typeof(TrackedDeviceGraphicRaycaster));
-            go.transform.SetParent(transform);
-            panel = go.GetComponent<RectTransform>(); panel.sizeDelta = new Vector2(740,260);
-            panel.localScale = Vector3.one * .0011f;
-            canvas = go.GetComponent<Canvas>(); canvas.renderMode = RenderMode.WorldSpace; canvas.sortingOrder = 20;
-            var image = go.AddComponent<Image>(); image.color = new Color(.025f,.075f,.065f,.94f);
-            status = Text("Course time",new Vector2(18,-12),new Vector2(704,43),32);
-            message = Text("Course message",new Vector2(18,-59),new Vector2(704,51),23);
-            times = Text("Course splits",new Vector2(18,-117),new Vector2(704,65),21);
-            startButton = Button("Începe cursa",18,session.TryStartSession);
-            Button("Reia traseul",389,()=>{session.ResetSession();return true;});
-            if (!FindAnyObjectByType<EventSystem>())
+            startPanel = Panel("Course Start Station",840,440);
+            Label(startPanel,"COMPASS RUN   /   TRASEU DE ORIENTARE",32,25,776,30,19,Accent);
+            Label(startPanel,"Pregătit de plecare?",32,74,776,64,46,Color.white,FontStyles.Bold);
+            Label(startPanel,"Ia harta, busola și inelul de validare.\nParcurge CP1, CP2 și CP3, apoi treci prin poarta de sosire.",32,156,776,90,25,Muted);
+            Label(startPanel,"CP1     —     CP2     —     CP3     —     SOSIRE",32,269,776,35,23,Accent);
+            startButton = Button(startPanel,"Începe cursa",32,333,360,62,()=>session.TryStartSession());
+            startHint = Label(startPanel,"",420,339,382,56,21,Muted);
+
+            hud = Panel("Course Race HUD",620,116);
+            goal = Label(hud,"",22,15,350,34,25,Color.white,FontStyles.Bold);
+            clock = Label(hud,"",394,8,204,47,37,Color.white,FontStyles.Bold);
+            for(int i=0;i<3;i++) progress[i] = Fill(hud,"CP"+(i+1),22+i*116,65,101,5,new Color(.2f,.29f,.25f));
+            Label(hud,"<pos=0>CP1<pos=36%>CP2<pos=72%>CP3",22,82,325,20,15,Muted);
+            Button(hud,"Reia",489,61,109,44,()=>ShowConfirmation());
+            toastBackground = Fill(hud,"Course feedback",0,129,620,72,Ink);
+            toast = Label(toastBackground.rectTransform,"",20,12,580,52,22,Color.white);
+            toastBackground.gameObject.SetActive(false);
+
+            results = Panel("Course Results",840,640);
+            Label(results,"COMPASS RUN   /   REZULTATE",32,26,776,30,19,Accent);
+            Label(results,"Traseu încheiat",32,75,776,61,44,Color.white,FontStyles.Bold);
+            Label(results,"TIMP TOTAL",32,159,776,27,19,Muted);
+            total = Label(results,"",32,193,776,72,61,Accent,FontStyles.Bold);
+            Label(results,"<pos=0>SEGMENT<pos=38%>DURATĂ<pos=72%>CUMULAT",32,298,776,28,18,Muted);
+            Fill(results,"Table rule",32,338,776,1,new Color(.25f,.36f,.3f));
+            resultRows = Label(results,"",32,355,776,176,25,Color.white);
+            Button(results,"Reia același traseu",32,551,776,58,()=>session.ResetSession());
+
+            confirm = Panel("Course Restart Confirmation",760,320);
+            Label(confirm,"Reiei cursa?",32,32,696,60,39,Color.white,FontStyles.Bold);
+            Label(confirm,"Timpul și punctele acestei încercări se resetează.\nVei reveni la cabană, pe același teren.",32,112,696,85,25,Muted);
+            Button(confirm,"Continuă cursa",32,231,334,57,()=>HideConfirmation());
+            Button(confirm,"Reia de la start",394,231,334,57,()=>session.ResetSession(),true);
+            confirm.gameObject.SetActive(false);
+            canvases=GetComponentsInChildren<Canvas>(true);
+            if(!FindAnyObjectByType<EventSystem>())
             {
-                var es = new GameObject("Course EventSystem",typeof(EventSystem),typeof(XRUIInputModule));
-                var input = es.GetComponent<XRUIInputModule>(); input.enableXRInput = input.enableMouseInput = input.enableBuiltinActionsAsFallback = true;
+                var es=new GameObject("Course EventSystem",typeof(EventSystem),typeof(XRUIInputModule));
+                var input=es.GetComponent<XRUIInputModule>();input.enableXRInput=input.enableMouseInput=input.enableBuiltinActionsAsFallback=true;
             }
+            session.OnReset += PositionStartStation;
+            PositionStartStation();
         }
-        TMP_Text Text(string name,Vector2 position,Vector2 size,int fontSize)
+        void OnDestroy() { if(session)session.OnReset-=PositionStartStation; }
+        RectTransform Panel(string name,float width,float height)
         {
-            var go = new GameObject(name,typeof(RectTransform));go.transform.SetParent(panel,false);
-            var rt = go.GetComponent<RectTransform>();rt.anchorMin=rt.anchorMax=rt.pivot=new Vector2(0,1);rt.anchoredPosition=position;rt.sizeDelta=size;
-            var t=go.AddComponent<TextMeshProUGUI>();t.font=TMP_Settings.defaultFontAsset;t.fontSize=fontSize;t.color=Color.white;t.raycastTarget=false;
-            return t;
+            var go=new GameObject(name,typeof(RectTransform),typeof(Canvas),typeof(GraphicRaycaster),typeof(TrackedDeviceGraphicRaycaster),typeof(Image));
+            go.transform.SetParent(transform,false);
+            var rt=go.GetComponent<RectTransform>();rt.sizeDelta=new Vector2(width,height);rt.localScale=Vector3.one*.0013f;
+            var canvas=go.GetComponent<Canvas>();canvas.renderMode=RenderMode.WorldSpace;canvas.sortingOrder=30;
+            go.GetComponent<Image>().color=Ink;
+            Fill(rt,"Accent",0,0,width,4,Accent);
+            return rt;
         }
-        Button Button(string label,float x,Func<bool> action)
+        static RectTransform Rect(GameObject go,Transform parent,float x,float y,float width,float height)
         {
-            var bg=new GameObject(label+" button",typeof(RectTransform),typeof(Image),typeof(Button));bg.transform.SetParent(panel,false);
-            var rt=bg.GetComponent<RectTransform>();rt.anchorMin=rt.anchorMax=rt.pivot=new Vector2(0,1);rt.anchoredPosition=new Vector2(x,-198);rt.sizeDelta=new Vector2(334,44);
-            bg.GetComponent<Image>().color=new Color(.13f,.38f,.28f);
-            var labelObject=new GameObject("Label",typeof(RectTransform));labelObject.transform.SetParent(bg.transform,false);
-            var labelRect=labelObject.GetComponent<RectTransform>();
-            labelRect.anchorMin=Vector2.zero;labelRect.anchorMax=Vector2.one;
-            labelRect.offsetMin=Vector2.zero;labelRect.offsetMax=Vector2.zero;
-            var text=labelObject.AddComponent<TextMeshProUGUI>();text.font=TMP_Settings.defaultFontAsset;
-            text.text=label;text.fontSize=24;text.color=Color.white;text.raycastTarget=false;
-            text.alignment=TextAlignmentOptions.Center;
-            var button=bg.GetComponent<Button>();button.onClick.AddListener(()=>action());return button;
+            var rt=go.GetComponent<RectTransform>();rt.SetParent(parent,false);rt.anchorMin=rt.anchorMax=rt.pivot=new Vector2(0,1);
+            rt.anchoredPosition=new Vector2(x,-y);rt.sizeDelta=new Vector2(width,height);return rt;
         }
+        static Image Fill(RectTransform parent,string name,float x,float y,float width,float height,Color color)
+        {
+            var go=new GameObject(name,typeof(RectTransform),typeof(Image));Rect(go,parent,x,y,width,height);
+            var image=go.GetComponent<Image>();image.color=color;image.raycastTarget=false;return image;
+        }
+        static TMP_Text Label(RectTransform parent,string content,float x,float y,float width,float height,float size,Color color,FontStyles style=FontStyles.Normal)
+        {
+            var go=new GameObject("Label: "+content,typeof(RectTransform));Rect(go,parent,x,y,width,height);
+            var text=go.AddComponent<TextMeshProUGUI>();text.font=TMP_Settings.defaultFontAsset;text.text=content;
+            text.fontSize=size;text.color=color;text.fontStyle=style;text.raycastTarget=false;
+            text.overflowMode=TextOverflowModes.Truncate;
+            return text;
+        }
+        static Button Button(RectTransform parent,string label,float x,float y,float width,float height,Action action,bool secondary=false)
+        {
+            var image=Fill(parent,label,x,y,width,height,secondary?new Color(.31f,.18f,.12f):new Color(.12f,.37f,.25f));image.raycastTarget=true;
+            var button=image.gameObject.AddComponent<Button>();button.targetGraphic=image;
+            var colors=button.colors;colors.highlightedColor=new Color(1.25f,1.25f,1.25f);colors.pressedColor=new Color(.7f,.7f,.7f);colors.disabledColor=new Color(.45f,.45f,.45f);button.colors=colors;
+            var text=Label(image.rectTransform,label,12,8,width-24,height-16,Mathf.Min(25,height-22),Color.white,FontStyles.Bold);text.alignment=TextAlignmentOptions.Center;
+            button.onClick.AddListener(()=>action());return button;
+        }
+        void PositionStartStation()
+        {
+            HideConfirmation();
+            var camera=Camera.main;if(!camera)return;
+            var forward=Vector3.ProjectOnPlane(camera.transform.forward,Vector3.up).normalized;
+            if(forward.sqrMagnitude<.1f)forward=Vector3.forward;
+            startPanel.position=session.StartPosition+Vector3.up*1.65f+forward*2f;
+            startPanel.rotation=Quaternion.LookRotation(forward);
+            displayedMessage=null;
+        }
+        static void PlaceInView(RectTransform panel,Camera camera,float distance)
+        {
+            panel.position=camera.transform.position+camera.transform.forward*distance;
+            panel.rotation=camera.transform.rotation;
+        }
+        void ShowConfirmation()
+        {
+            if(session.State!=CourseState.Running)return;
+            confirming=true;confirm.gameObject.SetActive(true);
+            var camera=Camera.main;if(camera)PlaceInView(confirm,camera,1.8f);
+        }
+        void HideConfirmation(){confirming=false;if(confirm)confirm.gameObject.SetActive(false);}
         void LateUpdate()
         {
-            if (!panel || !session) return;
+            if(!startPanel||!session)return;
             var camera=Camera.main;
-            if (camera)
+            if(camera)
             {
-                panel.position=camera.transform.TransformPoint(new Vector3(0,.34f,1.3f));panel.rotation=camera.transform.rotation;canvas.worldCamera=camera;
+                foreach(var canvas in canvases)canvas.worldCamera=camera;
+                hud.position=camera.transform.TransformPoint(new Vector3(0,.46f,1.75f));hud.rotation=camera.transform.rotation;
             }
-            startButton.gameObject.SetActive(session.State==CourseState.Preparing);
-            startButton.interactable=session.CanStartHere;
-            string next=session.State==CourseState.Preparing?"PREGĂTIRE":session.State==CourseState.Running?
-                (session.CompletedCount<3?"URMEAZĂ CP"+(session.CompletedCount+1):"SPRE SOSIRE"):session.State==CourseState.Finished?"CURSĂ ÎNCHEIATĂ":"ÎNCERCARE ÎNCHEIATĂ";
-            status.text=next+"    "+Format(session.ElapsedSeconds);
-            if(lastText!=session.Message){lastText=session.Message;message.text=lastText;}
-            var b=new StringBuilder();double previous=0;
-            for(int i=0;i<session.Splits.Count;i++){double split=session.Splits[i];b.Append("CP").Append(i+1).Append(": ").Append(Format(split)).Append(" (+").Append(Format(split-previous)).Append(")   ");previous=split;}
-            times.text=b.ToString();
+            var state=session.State;
+            if(displayedState!=state)
+            {
+                displayedState=state;HideConfirmation();
+                startPanel.gameObject.SetActive(state==CourseState.Preparing);
+                hud.gameObject.SetActive(state==CourseState.Running);
+                results.gameObject.SetActive(state==CourseState.Finished);
+                if(state==CourseState.Finished)
+                {
+                    if(camera)PlaceInView(results,camera,1.9f);
+                    total.text=Format(session.ElapsedSeconds);
+                    string rows="";double previous=0;
+                    for(int i=0;i<session.Splits.Count;i++)
+                    {
+                        double cumulative=session.Splits[i];
+                        rows+=$"<pos=0>CP{i+1}<pos=38%>{Format(cumulative-previous)}<pos=72%>{Format(cumulative)}\n";
+                        previous=cumulative;
+                    }
+                    rows+=$"<pos=0>Sosire<pos=38%>{Format(session.ElapsedSeconds-previous)}<pos=72%>{Format(session.ElapsedSeconds)}";
+                    resultRows.text=rows;
+                }
+            }
+            startButton.interactable=session.CanStartHere&&session.IsReady;
+            startHint.text=!session.IsReady?"Traseul nu este disponibil.":session.CanStartHere?"Poți folosi și tasta E pe PC.":"Apropie-te de zona START.";
+            if(state!=CourseState.Running)return;
+            if(Time.unscaledTime>=nextClockRefresh){clock.text=Format(session.ElapsedSeconds);nextClockRefresh=Time.unscaledTime+.1f;}
+            goal.text=session.CompletedCount<3?"Următorul punct: CP"+(session.CompletedCount+1):"Spre poarta de sosire";
+            for(int i=0;i<3;i++)progress[i].color=i<session.CompletedCount?Accent:new Color(.2f,.29f,.25f);
+            if(displayedMessage!=session.Message)
+            {
+                displayedMessage=session.Message;toast.text=session.Message;toast.color=session.HasError?Orange:Accent;toastUntil=Time.unscaledTime+4.5f;
+            }
+            toastBackground.gameObject.SetActive(!confirming&&Time.unscaledTime<toastUntil);
         }
-        public static string Format(double value)=>TimeSpan.FromSeconds(Math.Max(0,value)).ToString(@"mm\:ss\.ff");
+        public static string Format(double value)
+        {
+            value=Math.Max(0,value);int minutes=(int)(value/60);return minutes.ToString("00")+":"+(value%60).ToString("00.00",System.Globalization.CultureInfo.InvariantCulture);
+        }
     }
 }
