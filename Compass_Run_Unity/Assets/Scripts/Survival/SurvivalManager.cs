@@ -40,6 +40,23 @@ namespace CompassRun.Survival
         [Min(1)]
         [SerializeField] private int maxStamina = 3;
 
+        [Header("Sete / Hidratare & Deshidratare")]
+        [Tooltip("Hidratarea maximă a organismului (unități). Implicit: 5 unități (echivalent cu 1,5 L = 300 ml / unitate).")]
+        [Min(1f)]
+        [SerializeField] private float maxThirst = 5f;
+
+        [Tooltip("Durata (în secunde) după care hidratarea scade cu 1 unitate. Implicit: 90s.")]
+        [Min(1f)]
+        [SerializeField] private float thirstTickSeconds = 90f;
+
+        [Tooltip("Intervalul (în secunde) după care viața scade cu 1 HP când hidratarea este 0. Implicit: 120s (2 minute).")]
+        [Min(1f)]
+        [SerializeField] private float dehydrationDamageSeconds = 120f;
+
+        [Tooltip("Pragul de hidratare sub care HUD-ul de sete afișează avertizarea vizuală critică.")]
+        [Range(0.1f, 3f)]
+        [SerializeField] private float thirstCriticalThreshold = 1f;
+
         [Header("Timpi Foame & Înfometare (secunde)")]
         [Tooltip("Intervalul (în secunde) după care foamea scade automat cu 1 segment. Implicit: 120s (2 minute).")]
         [Min(1f)]
@@ -109,6 +126,12 @@ namespace CompassRun.Survival
         [Tooltip("Tastă debug: setează Viața la 0 HP (testează ecranul Game Over).")]
         [SerializeField] private Key debugKillKey = Key.Semicolon;
 
+        [Tooltip("Tastă debug: scade Hidratarea (Setea) cu 1 unitate.")]
+        [SerializeField] private Key debugReduceThirstKey = Key.Comma;
+
+        [Tooltip("Tastă debug: setează Hidratarea (Setea) la 0 (deshidratare).")]
+        [SerializeField] private Key debugEmptyThirstKey = Key.Period;
+
         [Tooltip("Tastă debug: resetează toate valorile la maxim.")]
         [SerializeField] private Key debugResetAllKey = Key.Equals;
 
@@ -116,6 +139,7 @@ namespace CompassRun.Survival
         private int currentHealth;
         private int currentHunger;
         private float currentStamina;
+        private float currentThirst;
         private bool isSprinting;
         private bool isCritical;
         private bool isDead;
@@ -123,6 +147,7 @@ namespace CompassRun.Survival
         // Timere interne
         private float hungerTimer;
         private float starvationTimer;
+        private float dehydrationTimer;
         private float staminaRegenCooldown;
         private bool staminaExhausted;
         private float movementGraceTimer;
@@ -153,6 +178,14 @@ namespace CompassRun.Survival
         public int MaxStamina => maxStamina;
         public float CurrentStamina => currentStamina;
         public float StaminaNormalized => maxStamina > 0 ? Mathf.Clamp01(currentStamina / maxStamina) : 0f;
+        public float MaxThirst => maxThirst;
+        public float CurrentThirst => currentThirst;
+        public float ThirstNormalized => maxThirst > 0f ? Mathf.Clamp01(currentThirst / maxThirst) : 0f;
+        public float MissingThirst => Mathf.Max(0f, maxThirst - currentThirst);
+        public float ThirstTickSeconds => thirstTickSeconds;
+        public float DehydrationDamageSeconds => dehydrationDamageSeconds;
+        public float ThirstCriticalThreshold => thirstCriticalThreshold;
+        public bool IsThirstCritical => !isDead && currentThirst <= thirstCriticalThreshold;
         public float HungerTickSeconds => hungerTickSeconds;
         public float StarvationDamageSeconds => starvationDamageSeconds;
         public float StaminaDrainPerSecond => staminaDrainPerSecond;
@@ -161,6 +194,7 @@ namespace CompassRun.Survival
         public float StaminaFullRegenSeconds => staminaRegenPerSecond > 0.0001f ? maxStamina / staminaRegenPerSecond : 0f;
         public float HungerTimeRemaining => Mathf.Max(0f, hungerTickSeconds - hungerTimer);
         public float StarvationTimeRemaining => currentHunger <= 0 ? Mathf.Max(0f, starvationDamageSeconds - starvationTimer) : starvationDamageSeconds;
+        public float DehydrationTimeRemaining => currentThirst <= 0.0001f ? Mathf.Max(0f, dehydrationDamageSeconds - dehydrationTimer) : dehydrationDamageSeconds;
         public bool IsSprinting => isSprinting;
         public bool IsCritical => isCritical;
         public bool IsDead => isDead;
@@ -175,6 +209,7 @@ namespace CompassRun.Survival
         public event Action<int, int> OnHealthChanged;
         public event Action<int, int> OnHungerChanged;
         public event Action<float, int> OnStaminaChanged;
+        public event Action<float, float> OnThirstChanged;
         public event Action<bool> OnSprintStateChanged;
         public event Action<bool> OnCriticalStateChanged;
         public event Action OnPlayerDied;
@@ -230,8 +265,9 @@ namespace CompassRun.Survival
             if (enableDebugKeys)
             {
                 Debug.Log(
-                    $"[SurvivalManager] Debug activ — [{debugReduceHungerKey}]: -1 Foame | [{debugReduceHealthKey}]: -1 HP | " +
-                    $"[{debugSetCriticalKey}]: 1 HP (Critic) | [{debugKillKey}]: 0 HP (Game Over) | [{debugResetAllKey}]: Reset | " +
+                    $"[SurvivalManager] Debug activ — [{debugReduceHungerKey}]: -1 Foame | [{debugReduceThirstKey}]: -1 Hidratare | " +
+                    $"[{debugEmptyThirstKey}]: Hidratare 0 | [{debugReduceHealthKey}]: -1 HP | [{debugSetCriticalKey}]: 1 HP (Critic) | " +
+                    $"[{debugKillKey}]: 0 HP (Game Over) | [{debugResetAllKey}]: Reset | " +
                     $"Sprint: [{sprintKey}] / [{alternateSprintKey}] / [{thirdSprintKey}] / VR Left Stick Click.",
                     this);
             }
@@ -250,6 +286,7 @@ namespace CompassRun.Survival
                 return;
 
             UpdateHungerAndStarvation(dt);
+            UpdateThirstAndDehydration(dt);
             UpdateStaminaAndSprint(dt);
         }
 
@@ -310,8 +347,10 @@ namespace CompassRun.Survival
             currentHealth = maxHealth;
             currentHunger = maxHunger;
             currentStamina = maxStamina;
+            currentThirst = maxThirst;
             hungerTimer = 0f;
             starvationTimer = 0f;
+            dehydrationTimer = 0f;
             staminaRegenCooldown = 0f;
             movementGraceTimer = 0f;
             staminaExhausted = false;
@@ -335,8 +374,45 @@ namespace CompassRun.Survival
             OnHealthChanged?.Invoke(currentHealth, maxHealth);
             OnHungerChanged?.Invoke(currentHunger, maxHunger);
             OnStaminaChanged?.Invoke(currentStamina, maxStamina);
+            OnThirstChanged?.Invoke(currentThirst, maxThirst);
             OnSprintStateChanged?.Invoke(isSprinting);
             OnCriticalStateChanged?.Invoke(isCritical);
+        }
+
+        /// <summary>
+        /// Gestionează scăderea treptată a hidratării (1 unitate la fiecare thirstTickSeconds)
+        /// și pierderea de viață prin deshidratare când hidratarea este 0 (1 HP la fiecare dehydrationDamageSeconds).
+        /// </summary>
+        private void UpdateThirstAndDehydration(float dt)
+        {
+            if (currentThirst > 0.0001f)
+            {
+                dehydrationTimer = 0f;
+                float drainRate = thirstTickSeconds > 0.01f ? (1f / thirstTickSeconds) : 0f;
+                if (drainRate > 0f)
+                {
+                    float nextThirst = Mathf.Max(0f, currentThirst - drainRate * dt);
+                    if (nextThirst <= 0.0001f)
+                        nextThirst = 0f;
+
+                    if (!Mathf.Approximately(nextThirst, currentThirst))
+                    {
+                        currentThirst = nextThirst;
+                        OnThirstChanged?.Invoke(currentThirst, maxThirst);
+                    }
+                }
+            }
+            else
+            {
+                currentThirst = 0f;
+                dehydrationTimer += dt;
+
+                if (dehydrationTimer >= dehydrationDamageSeconds)
+                {
+                    dehydrationTimer -= dehydrationDamageSeconds;
+                    TakeDamage(1);
+                }
+            }
         }
 
         /// <summary>
@@ -574,6 +650,12 @@ namespace CompassRun.Survival
             if (debugReduceHungerKey != Key.None && kb[debugReduceHungerKey].wasPressedThisFrame)
                 DebugDecreaseHunger();
 
+            if (debugReduceThirstKey != Key.None && kb[debugReduceThirstKey].wasPressedThisFrame)
+                DebugDecreaseThirst();
+
+            if (debugEmptyThirstKey != Key.None && kb[debugEmptyThirstKey].wasPressedThisFrame)
+                DebugEmptyThirst();
+
             if (debugReduceHealthKey != Key.None && kb[debugReduceHealthKey].wasPressedThisFrame)
                 DebugDecreaseHealth();
 
@@ -650,6 +732,48 @@ namespace CompassRun.Survival
                 starvationTimer = 0f;
 
             OnHungerChanged?.Invoke(currentHunger, maxHunger);
+        }
+
+        /// <summary>Scade nivelul de hidratare cu cantitatea specificată.</summary>
+        public void ConsumeThirst(float amount)
+        {
+            if (amount <= 0f || isDead)
+                return;
+
+            SetThirst(currentThirst - amount);
+        }
+
+        /// <summary>
+        /// Crește hidratarea cu cantitatea cerută (până la maxThirst) și returnează
+        /// exact câte unități au fost efectiv absorbite (pentru calculul exact al apei consumate din sticlă).
+        /// </summary>
+        public float RestoreThirst(float amount)
+        {
+            if (amount <= 0f || isDead)
+                return 0f;
+
+            float before = currentThirst;
+            SetThirst(currentThirst + amount);
+            return Mathf.Max(0f, currentThirst - before);
+        }
+
+        /// <summary>Setează direct nivelul de hidratare (0..maxThirst).</summary>
+        public void SetThirst(float newThirst)
+        {
+            float clamped = Mathf.Clamp(newThirst, 0f, maxThirst);
+            if (clamped <= 0.0001f)
+                clamped = 0f;
+            else if (maxThirst - clamped <= 0.0001f)
+                clamped = maxThirst;
+
+            if (Mathf.Approximately(clamped, currentThirst))
+                return;
+
+            currentThirst = clamped;
+            if (currentThirst > 0.0001f)
+                dehydrationTimer = 0f;
+
+            OnThirstChanged?.Invoke(currentThirst, maxThirst);
         }
 
         /// <summary>Resetează complet toate valorile (HP, foame, stamină, timere și locomotion).</summary>
@@ -763,6 +887,20 @@ namespace CompassRun.Survival
         {
             ConsumeHunger(1);
             Debug.Log($"[Survival Debug] Foame: {currentHunger}/{maxHunger}", this);
+        }
+
+        [ContextMenu("Debug: -1 Hidratare")]
+        public void DebugDecreaseThirst()
+        {
+            ConsumeThirst(1f);
+            Debug.Log($"[Survival Debug] Hidratare: {currentThirst:F1}/{maxThirst:F0}", this);
+        }
+
+        [ContextMenu("Debug: Hidratare 0 (Deshidratare)")]
+        public void DebugEmptyThirst()
+        {
+            SetThirst(0f);
+            Debug.Log("[Survival Debug] Hidratare setată la 0 — începe timerul de deshidratare.", this);
         }
 
         [ContextMenu("Debug: -1 Viață")]

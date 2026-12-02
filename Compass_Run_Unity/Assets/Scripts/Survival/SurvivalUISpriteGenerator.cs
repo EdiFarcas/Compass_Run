@@ -207,6 +207,204 @@ namespace CompassRun.Survival
             return tex;
         }
 
+        /// <summary>
+        /// Creates a high-resolution, anti-aliased minimalist human body silhouette texture (256x512).
+        /// Use outlineOnly = false for the solid UI Mask / translucent body base,
+        /// and outlineOnly = true for the crisp outer stroke overlay.
+        /// </summary>
+        public static Texture2D CreateHumanSilhouetteTexture(int width = 256, int height = 512, bool outlineOnly = false, float outlineThicknessPx = 4.2f)
+        {
+            var tex = new Texture2D(width, height, TextureFormat.RGBA32, false)
+            {
+                wrapMode = TextureWrapMode.Clamp,
+                filterMode = FilterMode.Bilinear
+            };
+
+            var pixels = new Color[width * height];
+            float aspect = width / (float)height; // 0.5 pentru 256x512
+            float aa = 1.45f / height;
+            float strokeWorld = outlineThicknessPx / height;
+
+            for (int y = 0; y < height; y++)
+            {
+                float ny = (y + 0.5f) / height; // 0 jos -> 1 sus
+                for (int x = 0; x < width; x++)
+                {
+                    // Coordonate izotrope centrate pe X (0 = centru, simetric stânga/dreapta)
+                    float nx = ((x + 0.5f) / width - 0.5f) * aspect;
+                    Vector2 p = new Vector2(Mathf.Abs(nx), ny); // simetrie perfectă pe X
+
+                    float d = EvaluateHumanSilhouetteSdf(p);
+
+                    float alpha;
+                    if (outlineOnly)
+                    {
+                        float outer = 1f - SmoothStep(-aa, aa, d - strokeWorld * 0.35f);
+                        float inner = 1f - SmoothStep(-aa, aa, d + strokeWorld * 0.65f);
+                        alpha = Mathf.Clamp01(outer - inner);
+                    }
+                    else
+                    {
+                        alpha = 1f - SmoothStep(-aa, aa, d);
+                    }
+
+                    pixels[y * width + x] = new Color(1f, 1f, 1f, alpha);
+                }
+            }
+
+            tex.SetPixels(pixels);
+            tex.Apply(false, false);
+            return tex;
+        }
+
+        /// <summary>
+        /// Evaluates a clean symmetric SDF for a modern minimalist human figure (p.x >= 0, p.y in [0, 1]).
+        /// </summary>
+        private static float EvaluateHumanSilhouetteSdf(Vector2 p)
+        {
+            // Cap (oval vertical curat)
+            Vector2 headOffset = new Vector2(p.x / 0.068f, (p.y - 0.875f) / 0.080f);
+            float dHead = (headOffset.magnitude - 1f) * 0.072f;
+
+            // Gât
+            float dNeck = SdSegment(p, new Vector2(0f, 0.770f), new Vector2(0f, 0.815f)) - 0.029f;
+
+            // Umeri & torace superior (capsulă orizontală + trunchi superior)
+            float dShoulders = SdSegment(p, new Vector2(0f, 0.735f), new Vector2(0.088f, 0.728f)) - 0.036f;
+            float dChest = SdRoundedBox(p.x, p.y - 0.635f, 0.082f, 0.112f, 0.034f);
+
+            // Talie și șolduri (ușor conturate)
+            float dWaist = SdRoundedBox(p.x, p.y - 0.505f, 0.074f, 0.082f, 0.032f);
+
+            // Braț (ușor depărtat de trunchi ca silueta să fie imediat lizibilă)
+            float dUpperArm = SdSegment(p, new Vector2(0.104f, 0.724f), new Vector2(0.146f, 0.590f)) - 0.025f;
+            float dForeArm = SdSegment(p, new Vector2(0.146f, 0.590f), new Vector2(0.168f, 0.448f)) - 0.021f;
+            float dArm = SmoothMin(dUpperArm, dForeArm, 0.018f);
+
+            // Picior (coapsă + gambă + talpă subtilă, cu spațiu clar între picioare)
+            float dThigh = SdSegment(p, new Vector2(0.044f, 0.455f), new Vector2(0.050f, 0.255f)) - 0.033f;
+            float dCalf = SdSegment(p, new Vector2(0.050f, 0.255f), new Vector2(0.053f, 0.068f)) - 0.024f;
+            float dFoot = SdSegment(p, new Vector2(0.053f, 0.062f), new Vector2(0.066f, 0.056f)) - 0.019f;
+            float dLeg = SmoothMin(SmoothMin(dThigh, dCalf, 0.022f), dFoot, 0.015f);
+
+            float dTorso = SmoothMin(dShoulders, SmoothMin(dChest, dWaist, 0.025f), 0.022f);
+            float dUpper = SmoothMin(dTorso, dNeck, 0.016f);
+            dUpper = SmoothMin(dUpper, dHead, 0.010f);
+            dUpper = SmoothMin(dUpper, dArm, 0.016f);
+
+            return SmoothMin(dUpper, dLeg, 0.020f);
+        }
+
+        /// <summary>
+        /// Creates a modern vertical cyan-blue gradient texture for the water fill inside the silhouette.
+        /// </summary>
+        public static Texture2D CreateWaterGradientTexture(int width = 128, int height = 256)
+        {
+            var tex = new Texture2D(width, height, TextureFormat.RGBA32, false)
+            {
+                wrapMode = TextureWrapMode.Clamp,
+                filterMode = FilterMode.Bilinear
+            };
+
+            Color deepBlue = new Color(0.012f, 0.412f, 0.655f, 0.96f);   // #0369A7
+            Color midAzure = new Color(0.055f, 0.647f, 0.914f, 0.95f);   // #0EA5E9
+            Color brightCyan = new Color(0.320f, 0.855f, 0.992f, 0.97f); // #52DAFD
+
+            var pixels = new Color[width * height];
+            for (int y = 0; y < height; y++)
+            {
+                float t = y / (float)(height - 1);
+                Color baseCol = t < 0.55f
+                    ? Color.Lerp(deepBlue, midAzure, t / 0.55f)
+                    : Color.Lerp(midAzure, brightCyan, (t - 0.55f) / 0.45f);
+
+                for (int x = 0; x < width; x++)
+                {
+                    // Ușor luciu lateral modern pentru profunzime
+                    float nx = (x + 0.5f) / width;
+                    float sheen = Mathf.Exp(-Mathf.Pow((nx - 0.34f) / 0.20f, 2f)) * 0.08f;
+                    pixels[y * width + x] = new Color(
+                        Mathf.Clamp01(baseCol.r + sheen),
+                        Mathf.Clamp01(baseCol.g + sheen),
+                        Mathf.Clamp01(baseCol.b + sheen),
+                        baseCol.a
+                    );
+                }
+            }
+
+            tex.SetPixels(pixels);
+            tex.Apply(false, false);
+            return tex;
+        }
+
+        /// <summary>
+        /// Creates a subtle glowing water surface wave highlight strip placed at the live water level.
+        /// </summary>
+        public static Texture2D CreateWaterSurfaceWaveTexture(int width = 128, int height = 24)
+        {
+            var tex = new Texture2D(width, height, TextureFormat.RGBA32, false)
+            {
+                wrapMode = TextureWrapMode.Repeat,
+                filterMode = FilterMode.Bilinear
+            };
+
+            var pixels = new Color[width * height];
+            for (int y = 0; y < height; y++)
+            {
+                float ny = (y + 0.5f) / height;
+                for (int x = 0; x < width; x++)
+                {
+                    float nx = x / (float)width;
+                    float waveCenter = 0.50f + 0.14f * Mathf.Sin(nx * Mathf.PI * 2f);
+                    float dist = Mathf.Abs(ny - waveCenter);
+                    float core = 1f - SmoothStep(0.05f, 0.34f, dist);
+                    pixels[y * width + x] = new Color(0.82f, 0.97f, 1f, core * 0.85f);
+                }
+            }
+
+            tex.SetPixels(pixels);
+            tex.Apply(false, false);
+            return tex;
+        }
+
+        /// <summary>
+        /// Creates a crisp, minimalist anti-aliased Water Drop icon texture (64x64).
+        /// </summary>
+        public static Texture2D CreateWaterDropIconTexture(int size = 64)
+        {
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false)
+            {
+                wrapMode = TextureWrapMode.Clamp,
+                filterMode = FilterMode.Bilinear
+            };
+
+            var pixels = new Color[size * size];
+            float inv = 1f / size;
+            float aa = 1.5f * inv;
+
+            Vector2 topTip = new Vector2(0.50f, 0.88f);
+            Vector2 triLeft = new Vector2(0.24f, 0.42f);
+            Vector2 triRight = new Vector2(0.76f, 0.42f);
+            Vector2 bulbCenter = new Vector2(0.50f, 0.37f);
+
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    Vector2 p = new Vector2((x + 0.5f) * inv, (y + 0.5f) * inv);
+                    float dCircle = Vector2.Distance(p, bulbCenter) - 0.255f;
+                    float dCone = SdTriangle(p, topTip, triLeft, triRight);
+                    float d = SmoothMin(dCircle, dCone, 0.045f);
+                    float alpha = 1f - SmoothStep(-aa, aa, d);
+                    pixels[y * size + x] = new Color(1f, 1f, 1f, alpha);
+                }
+            }
+
+            tex.SetPixels(pixels);
+            tex.Apply(false, false);
+            return tex;
+        }
+
         public static Sprite CreateSprite(Texture2D texture, Vector4 border)
         {
             return Sprite.Create(
