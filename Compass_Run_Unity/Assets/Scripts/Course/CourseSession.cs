@@ -1,0 +1,271 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using CompassRun.Checkpoints;
+using CompassRun.Survival;
+using Unity.XR.CoreUtils;
+using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.XR.Interaction.Toolkit.Interactables;
+using UnityEngine.XR.Interaction.Toolkit.Interactors;
+
+namespace CompassRun.Course
+{
+    public enum CourseState { Preparing, Running, Finished, Failed }
+
+    /// <summary>One attempt on the current terrain. Generated is the only terrain lifecycle dependency.</summary>
+    [DisallowMultipleComponent]
+    public sealed class CourseSession : MonoBehaviour
+    {
+        public CourseState State { get; private set; }
+        public int CompletedCount { get; private set; }
+        public double ElapsedSeconds => State == CourseState.Running ? Time.timeAsDouble - startedAt : stoppedAt;
+        public IReadOnlyList<double> Splits => splits;
+        public Vector3 StartPosition { get; private set; }
+        public Vector3 FinishPosition { get; private set; }
+        public string Message { get; private set; }
+        public bool IsReady => checkpoints.Count == 3;
+        public bool CanStartHere => IsReady && InZone(StartPosition);
+        public event Action OnReset;
+        public event Action OnStarted;
+        public event Action OnFinished;
+
+        TrailGenerator generator;
+        SurvivalManager survival;
+        XROrigin origin;
+        Camera playerCamera;
+        DayNightCycle cycle;
+        readonly List<CheckpointObjective> checkpoints = new List<CheckpointObjective>();
+        readonly List<double> splits = new List<double>();
+        readonly List<EquipmentPose> equipment = new List<EquipmentPose>();
+        Vector3 spawnHead, spawnOrigin;
+        Quaternion spawnRotation;
+        float initialTimeOfDay;
+        double startedAt, stoppedAt;
+        bool initialized, resetting;
+        string lastRejection;
+        GameObject zones;
+        Material zoneMaterial;
+        AudioSource feedback;
+        AudioClip startSound, errorSound, finishSound;
+
+        struct EquipmentPose
+        {
+            public XRGrabInteractable grab;
+            public Transform parent;
+            public Vector3 position;
+            public Quaternion rotation;
+            public bool kinematic;
+        }
+
+        void Awake()
+        {
+            generator = FindAnyObjectByType<TrailGenerator>();
+            origin = FindAnyObjectByType<XROrigin>();
+            playerCamera = origin && origin.Camera ? origin.Camera : Camera.main;
+            survival = FindAnyObjectByType<SurvivalManager>();
+            cycle = FindAnyObjectByType<DayNightCycle>();
+            if (cycle) initialTimeOfDay = cycle.timeOfDay;
+            feedback = gameObject.AddComponent<AudioSource>();
+            feedback.playOnAwake = false;
+            feedback.spatialBlend = 0;
+            feedback.volume = .35f;
+            startSound = Tone(700, .12f); errorSound = Tone(180, .16f); finishSound = Tone(1000, .35f);
+            if (survival)
+            {
+                survival.SessionPaused = true;
+                survival.OnPlayerDied += HandleDeath;
+                survival.OnStateReset += HandleSurvivalReset;
+            }
+        }
+        void OnEnable() { if (generator) generator.Generated += BindCourse; }
+        void Start()
+        {
+            if (!initialized && generator && generator.GetComponentsInChildren<CheckpointObjective>().Length == 3) BindCourse();
+            gameObject.AddComponent<CourseSessionUI>();
+        }
+        void OnDisable()
+        {
+            if (generator) generator.Generated -= BindCourse;
+            foreach (var cp in checkpoints) if (cp) { cp.ValidationPolicy = null; cp.OnValidated.RemoveListener(CheckpointAccepted); }
+        }
+        void OnDestroy()
+        {
+            if (survival) { survival.OnPlayerDied -= HandleDeath; survival.OnStateReset -= HandleSurvivalReset; survival.SessionPaused = false; }
+            if (zoneMaterial) Destroy(zoneMaterial);
+            Destroy(startSound); Destroy(errorSound); Destroy(finishSound);
+        }
+        void BindCourse()
+        {
+            foreach (var cp in checkpoints) if (cp) { cp.ValidationPolicy = null; cp.OnValidated.RemoveListener(CheckpointAccepted); }
+            checkpoints.Clear();
+            checkpoints.AddRange(generator.GetComponentsInChildren<CheckpointObjective>().OrderBy(c => c.CheckpointId));
+            if (!IsReady || checkpoints.Select(c => c.CheckpointId).Distinct().Count() != 3 ||
+                !checkpoints.Select(c => c.CheckpointId).SequenceEqual(new[] { "CP1", "CP2", "CP3" }))
+            { checkpoints.Clear(); Message = "Traseu indisponibil: sunt necesare CP1, CP2 și CP3."; return; }
+            foreach (var cp in checkpoints) { cp.ValidationPolicy = AllowCheckpoint; cp.OnValidated.AddListener(CheckpointAccepted); }
+            StartPosition = Ground(generator.keyPoints[0]);
+            FinishPosition = Ground(generator.keyPoints[4]);
+            spawnHead = playerCamera ? playerCamera.transform.position : StartPosition + Vector3.up * 1.6f;
+            spawnOrigin = origin ? origin.transform.position : StartPosition;
+            spawnRotation = origin ? origin.transform.rotation : Quaternion.identity;
+            if (!initialized)
+            {
+                foreach (var grab in FindObjectsByType<XRGrabInteractable>())
+                {
+                    var body = grab.GetComponent<Rigidbody>();
+                    equipment.Add(new EquipmentPose { grab = grab, parent = grab.transform.parent, position = grab.transform.position,
+                        rotation = grab.transform.rotation, kinematic = body && body.isKinematic });
+                }
+            }
+            BuildZones();
+            initialized = true;
+            ResetSession();
+        }
+        bool AllowCheckpoint(CheckpointObjective objective)
+        {
+            if (State == CourseState.Running && CompletedCount < checkpoints.Count && checkpoints[CompletedCount] == objective) return true;
+            string reason = State == CourseState.Preparing ? "Pornește cursa la START, lângă cabană." :
+                State != CourseState.Running ? "Cursa s-a încheiat. Apasă Reia traseul." :
+                CompletedCount < 3 ? "Ordine incorectă! Găsește întâi CP" + (CompletedCount + 1) + "." : "Ai toate punctele. Mergi la SOSIRE.";
+            Reject(objective.CheckpointId + ":" + reason, reason);
+            return false;
+        }
+        void Reject(string key, string reason)
+        {
+            Message = reason;
+            if (lastRejection == key) return;
+            lastRejection = key;
+            feedback.PlayOneShot(errorSound);
+        }
+        void CheckpointAccepted()
+        {
+            if (State != CourseState.Running || CompletedCount >= 3 || !checkpoints[CompletedCount].IsCompleted) return;
+            splits.Add(ElapsedSeconds);
+            CompletedCount++;
+            lastRejection = null;
+            Message = CompletedCount < 3 ? "CP" + CompletedCount + " validat. Urmează CP" + (CompletedCount + 1) + "." :
+                "CP3 validat. Mergi la SOSIRE (cercul dublu de pe hartă).";
+        }
+        public bool TryStartSession()
+        {
+            if (State != CourseState.Preparing || !CanStartHere) return false;
+            splits.Clear(); CompletedCount = 0; stoppedAt = 0; startedAt = Time.timeAsDouble;
+            State = CourseState.Running;
+            if (survival) survival.SessionPaused = false;
+            Message = "Cursa a început. Găsește CP1.";
+            lastRejection = null;
+            feedback.PlayOneShot(startSound);
+            OnStarted?.Invoke();
+            return true;
+        }
+        public bool TryFinish()
+        {
+            if (State != CourseState.Running || !InZone(FinishPosition)) return false;
+            if (CompletedCount != 3) { Reject("finish", "SOSIRE: găsește întâi CP" + (CompletedCount + 1) + "."); return false; }
+            stoppedAt = ElapsedSeconds;
+            State = CourseState.Finished;
+            if (survival) survival.SessionPaused = true;
+            Message = "Traseu încheiat! Poți consulta timpii sau relua aceeași cursă.";
+            feedback.PlayOneShot(finishSound);
+            OnFinished?.Invoke();
+            return true;
+        }
+        void Update()
+        {
+            if (!initialized || !playerCamera) return;
+            if (State == CourseState.Preparing && CanStartHere && Keyboard.current != null && Keyboard.current.eKey.wasPressedThisFrame) TryStartSession();
+            if (State == CourseState.Running && InZone(FinishPosition)) TryFinish();
+        }
+        bool InZone(Vector3 point)
+        {
+            if (!playerCamera) return false;
+            var delta = playerCamera.transform.position - point;
+            return new Vector2(delta.x, delta.z).sqrMagnitude <= 2.5f * 2.5f && delta.y > -.5f && delta.y < 4f;
+        }
+        void HandleDeath()
+        {
+            if (State != CourseState.Running) return;
+            stoppedAt = ElapsedSeconds; State = CourseState.Failed;
+            Message = "Încercare încheiată: ai rămas fără viață.";
+            survival.SessionPaused = true;
+        }
+        void HandleSurvivalReset() { if (!resetting && initialized) ResetSession(); }
+        public void ResetSession()
+        {
+            if (!initialized || resetting) return;
+            resetting = true;
+            State = CourseState.Preparing; CompletedCount = 0; splits.Clear(); startedAt = stoppedAt = 0;
+            lastRejection = null;
+            foreach (var cp in checkpoints) if (cp) { cp.ResetObjective(); var source = cp.GetComponent<AudioSource>(); if (source) source.Stop(); }
+            foreach (var pose in equipment)
+            {
+                if (!pose.grab) continue;
+                var grab = pose.grab;
+                if (grab.interactionManager)
+                    foreach (var selector in grab.interactorsSelecting.ToArray()) grab.interactionManager.SelectExit(selector, grab);
+                grab.transform.SetParent(pose.parent, true);
+                grab.transform.SetPositionAndRotation(pose.position, pose.rotation);
+                var body = grab.GetComponent<Rigidbody>();
+                if (body) { body.isKinematic = false; body.linearVelocity = Vector3.zero; body.angularVelocity = Vector3.zero; body.isKinematic = pose.kinematic; body.Sleep(); }
+                foreach (var audio in grab.GetComponentsInChildren<AudioSource>()) audio.Stop();
+                foreach (var particles in grab.GetComponentsInChildren<ParticleSystem>()) particles.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            }
+            if (origin && playerCamera)
+            {
+                var controller = origin.GetComponent<CharacterController>();
+                bool enabledBefore = controller && controller.enabled;
+                if (controller) controller.enabled = false;
+                origin.transform.SetPositionAndRotation(spawnOrigin, spawnRotation);
+                // Move the origin, never the tracked camera. Works with desktop HMD offsets and room-scale VR.
+                origin.transform.position += new Vector3(spawnHead.x - playerCamera.transform.position.x, 0, spawnHead.z - playerCamera.transform.position.z);
+                if (controller) controller.enabled = enabledBefore;
+            }
+            if (survival) { survival.ResetSurvivalState(); survival.SessionPaused = true; }
+            foreach (var fog in FindObjectsByType<FogManager>()) fog.ResetHazard();
+            if (cycle) { cycle.timeOfDay = initialTimeOfDay; cycle.ApplyTimeOfDay(); }
+            foreach (var map in FindObjectsByType<HandheldTrailMap>()) map.RefreshProgress();
+            feedback.Stop();
+            Message = "Echipează-te. În zona START apasă Începe cursa sau E.";
+            Physics.SyncTransforms();
+            resetting = false;
+            OnReset?.Invoke();
+        }
+        Vector3 Ground(Vector3 local)
+        {
+            var world = generator.transform.TransformPoint(local);
+            if (generator.terrain) world.y = generator.terrain.SampleHeight(world) + generator.terrain.transform.position.y;
+            return world;
+        }
+        void BuildZones()
+        {
+            if (zones) Destroy(zones);
+            zones = new GameObject("Course zones"); zones.transform.SetParent(transform);
+            if (!zoneMaterial) zoneMaterial = new Material(Shader.Find("Universal Render Pipeline/Lit"));
+            Zone("START", StartPosition, new Color(.15f,.7f,.35f));
+            Zone("SOSIRE", FinishPosition, new Color(1f,.5f,.05f));
+        }
+        void Zone(string label, Vector3 position, Color color)
+        {
+            var go = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            go.name = label + " - zona 2.5m"; go.transform.SetParent(zones.transform);
+            go.transform.position = position + Vector3.up * .03f; go.transform.localScale = new Vector3(5,.025f,5);
+            Destroy(go.GetComponent<Collider>());
+            var renderer = go.GetComponent<Renderer>(); renderer.sharedMaterial = zoneMaterial;
+            var block = new MaterialPropertyBlock(); block.SetColor("_BaseColor",color); renderer.SetPropertyBlock(block);
+            var sign = new GameObject(label); sign.transform.SetParent(zones.transform); sign.transform.position = position + Vector3.up * 2.5f;
+            var text = sign.AddComponent<TMPro.TextMeshPro>(); text.text = label; text.fontSize = 9; text.alignment = TMPro.TextAlignmentOptions.Center;
+            text.color = color; text.rectTransform.sizeDelta = new Vector2(5,1);
+            // Fixed signs face the approach along the final trail segment / start view.
+            var dir = label == "START" && playerCamera ? position - playerCamera.transform.position :
+                generator.transform.TransformPoint(generator.keyPoints[4] - generator.keyPoints[3]);
+            dir.y = 0; if (dir.sqrMagnitude > .01f) sign.transform.rotation = Quaternion.LookRotation(dir);
+        }
+        AudioClip Tone(float hz, float duration)
+        {
+            int rate = 22050; var data = new float[(int)(rate * duration)];
+            for (int i=0;i<data.Length;i++) data[i] = Mathf.Sin(2*Mathf.PI*hz*i/rate) * Mathf.Sin(Mathf.PI*i/data.Length) * .3f;
+            var clip = AudioClip.Create("Course feedback", data.Length, 1, rate, false); clip.SetData(data,0); return clip;
+        }
+    }
+}

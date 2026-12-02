@@ -118,6 +118,18 @@ public class FogManager : MonoBehaviour
         return Vector3.Distance(a, b);
     }
 
+    public void ResetHazard()
+    {
+        StopAllCoroutines();
+        cp1Validat = false;
+        aAjunsLaCP1 = ceataPornita = hazardFinalizat = false;
+        cp1 = cp2 = null;
+        CautaCheckpointuri();
+        densitateTinta = densitateNormala;
+        vitezaCurenta = vitezaInstalare;
+        RenderSettings.fogDensity = densitateNormala;
+    }
+
     public void MarcheazaCP1Validat()
     {
         cp1Validat = true;

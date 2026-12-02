@@ -15,6 +15,12 @@ namespace CompassRun.Checkpoints
         readonly List<IXRSelectInteractor> previousSelectors = new List<IXRSelectInteractor>();
         readonly List<IXRSelectInteractable> leavingRings = new List<IXRSelectInteractable>();
 
+        bool CourseAllowsSelection()
+        {
+            var objective = GetComponent<CheckpointObjective>();
+            return !objective || objective.CanValidate();
+        }
+
         bool Accepts(IXRInteractable candidate)
         {
             var marker = candidate.transform.GetComponent<CheckpointRing>();
@@ -22,7 +28,7 @@ namespace CompassRun.Checkpoints
         }
 
         public override bool CanHover(IXRHoverInteractable interactable) => Accepts(interactable) && base.CanHover(interactable);
-        public override bool CanSelect(IXRSelectInteractable interactable) => Accepts(interactable) && !leavingRings.Contains(interactable) && base.CanSelect(interactable);
+        public override bool CanSelect(IXRSelectInteractable interactable) => Accepts(interactable) && !leavingRings.Contains(interactable) && (interactablesSelected.Contains(interactable) || CourseAllowsSelection()) && base.CanSelect(interactable);
 
         protected override void OnSelectExited(SelectExitEventArgs args)
         {
@@ -57,7 +63,7 @@ namespace CompassRun.Checkpoints
                     if (selector is XRSocketInteractor) { inSocket = true; break; }
                     previousSelectors.Add(selector);
                 }
-                if (inSocket || previousSelectors.Count == 0)
+                if (inSocket || previousSelectors.Count == 0 || !CourseAllowsSelection())
                     continue;
 
                 // The standard socket intentionally rejects already-selected objects. Release the grip first,

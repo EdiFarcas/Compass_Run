@@ -129,6 +129,8 @@ public sealed class HandheldTrailMap : MonoBehaviour
         Debug.LogError("No Mat_Mapface surface found on handheld map.", this); return false;
     }
     public Vector2Int WorldToPixel(Vector3 world) => new Vector2Int(mapLeft + Mathf.RoundToInt((world.x - terrainOrigin.x) / terrainSize.x * (mapSize - 1)), mapBottom + Mathf.RoundToInt((world.z - terrainOrigin.z) / terrainSize.z * (mapSize - 1)));
+    public void RefreshProgress() => DrawMarkers();
+
     void DrawMarkers()
     {
         if (!texture || terrainPixels == null) return;
@@ -136,6 +138,13 @@ public sealed class HandheldTrailMap : MonoBehaviour
         var start = WorldToPixel(generator.transform.TransformPoint(generator.keyPoints[0])); var red = new Color32(170, 35, 60, 255);
         Line(start + new Vector2Int(0, 14), start + new Vector2Int(-12, -10), red, 3); Line(start + new Vector2Int(-12, -10), start + new Vector2Int(12, -10), red, 3); Line(start + new Vector2Int(12, -10), start + new Vector2Int(0, 14), red, 3);
         Label("START", start.x - 70, start.y - 22, red, 2);
+        var finish = WorldToPixel(generator.transform.TransformPoint(generator.keyPoints[4]));
+        for (int a = 0; a < 360; a++)
+        {
+            float r = a * Mathf.Deg2Rad;
+            Dot(finish.x + Mathf.RoundToInt(13 * Mathf.Cos(r)), finish.y + Mathf.RoundToInt(13 * Mathf.Sin(r)), red, 1);
+            Dot(finish.x + Mathf.RoundToInt(19 * Mathf.Cos(r)), finish.y + Mathf.RoundToInt(19 * Mathf.Sin(r)), red, 1);
+        }
         foreach (var cp in checkpoints)
         {
             if (!cp) continue;

@@ -164,6 +164,8 @@ namespace CompassRun.Survival
         public bool IsSprinting => isSprinting;
         public bool IsCritical => isCritical;
         public bool IsDead => isDead;
+        // Course preparation/results pause resource consumption, without disabling the HUD.
+        public bool SessionPaused { get; set; }
         public bool EnableDebugKeys
         {
             get => enableDebugKeys;
@@ -242,7 +244,7 @@ namespace CompassRun.Survival
             if (enableDebugKeys)
                 HandleDebugInput();
 
-            if (isDead)
+            if (isDead || SessionPaused)
                 return;
 
             float dt = Time.deltaTime;

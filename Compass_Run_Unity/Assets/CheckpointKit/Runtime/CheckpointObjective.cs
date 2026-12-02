@@ -17,6 +17,9 @@ namespace CompassRun.Checkpoints
         RingSocketInteractor socket;
         MaterialPropertyBlock colors;
         public bool IsCompleted { get; private set; }
+        // Optional course policy. No dependency on the scene/gameplay assembly.
+        public System.Func<CheckpointObjective, bool> ValidationPolicy { get; set; }
+        public bool CanValidate() => !IsCompleted && (ValidationPolicy == null || ValidationPolicy(this));
         public string CheckpointId => string.IsNullOrWhiteSpace(checkpointId) ? (transform.parent ? transform.parent.name : name) : checkpointId;
         public UnityEvent OnValidated => onValidated;
 
@@ -30,7 +33,7 @@ namespace CompassRun.Checkpoints
         void OnDisable() { if (socket) socket.selectEntered.RemoveListener(Validate); }
         void Validate(SelectEnterEventArgs args)
         {
-            if (IsCompleted || !args.interactableObject.transform.GetComponent<CheckpointRing>()) return;
+            if (!args.interactableObject.transform.GetComponent<CheckpointRing>() || !CanValidate()) return;
             IsCompleted = true;
             RefreshIndicator();
             Debug.Log("Checkpoint validat: " + CheckpointId, this);

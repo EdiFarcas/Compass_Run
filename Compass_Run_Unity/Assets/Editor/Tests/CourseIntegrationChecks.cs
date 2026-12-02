@@ -1,0 +1,121 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using CompassRun.Course;
+using CompassRun.Checkpoints;
+using CompassRun.Survival;
+using Unity.XR.CoreUtils;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using UnityEngine.XR.Interaction.Toolkit.Interactables;
+using UnityEngine.XR.Interaction.Toolkit.Interactors;
+
+// Runs the actual scene and XR selection APIs, without requiring test-only runtime dependencies.
+public static class CourseIntegrationChecks
+{
+    static readonly List<string> report = new List<string>();
+    static int stage; static double waitUntil; static double firstTime;
+    static CourseSession session; static XRGrabInteractable ring; static CheckpointObjective[] cps;
+    const string ReportPath = "/tmp/compass-course-checks.txt";
+    [MenuItem("Tools/Compass Run/Run Course Integration Checks")]
+    public static void Run()
+    {
+        if (EditorApplication.isPlayingOrWillChangePlaymode || EditorSceneManager.GetActiveScene().isDirty) {Debug.LogWarning("Stop Play and save the scene before course checks.");return;}
+        EditorSceneManager.OpenScene("Assets/Scenes/SimulareVR.unity");
+        report.Clear();stage=0;SessionState.SetBool("CourseChecksActive",true);
+        EditorApplication.playModeStateChanged -= State;EditorApplication.playModeStateChanged += State;
+        EditorApplication.isPaused=false;EditorApplication.isPlaying=true;
+    }
+    static void State(PlayModeStateChange state)
+    {
+        if(state==PlayModeStateChange.EnteredPlayMode && SessionState.GetBool("CourseChecksActive",false)){EditorApplication.update-=Tick;EditorApplication.update+=Tick;stage=0;}
+        if(state==PlayModeStateChange.ExitingPlayMode)EditorApplication.update-=Tick;
+    }
+    [InitializeOnLoadMethod] static void Subscribe(){EditorApplication.playModeStateChanged-=State;EditorApplication.playModeStateChanged+=State;}
+    static void Check(bool ok,string name){if(!ok)throw new Exception(name);report.Add("PASS "+name);}
+    static void Move(Vector3 p)
+    {
+        var camera=Camera.main;var origin=UnityEngine.Object.FindAnyObjectByType<XROrigin>();
+        var delta=p+Vector3.up*1.6f-camera.transform.position;origin.transform.position+=delta;Physics.SyncTransforms();
+    }
+    static void Release(){foreach(var selector in ring.interactorsSelecting.ToArray())ring.interactionManager.SelectExit(selector,ring);}
+    static void Select(int index)
+    {
+        Release();ring.transform.position=cps[index].transform.position;
+        var socket=cps[index].GetComponent<RingSocketInteractor>();
+        socket.interactionManager.SelectEnter((IXRSelectInteractor)socket,(IXRSelectInteractable)ring);
+    }
+    static void Tick()
+    {
+        if(!EditorApplication.isPlaying||Time.timeSinceLevelLoad<4||EditorApplication.timeSinceStartup<waitUntil)return;
+        try
+        {
+            if(stage==0)
+            {
+                session=UnityEngine.Object.FindAnyObjectByType<CourseSession>();Check(session&&session.IsReady,"scene has ready course with three generated checkpoints");
+                cps=UnityEngine.Object.FindObjectsByType<CheckpointObjective>().OrderBy(c=>c.CheckpointId).ToArray();
+                ring=UnityEngine.Object.FindAnyObjectByType<CheckpointRing>().GetComponent<XRGrabInteractable>();
+                Check(session.State==CourseState.Preparing&&session.ElapsedSeconds==0,"timer waits for explicit start");
+                Check(!cps[0].GetComponent<RingSocketInteractor>().CanSelect((IXRSelectInteractable)ring),"checkpoint blocked before start");
+                Check(!UnityEngine.Object.FindAnyObjectByType<FogManager>().cp1Validat,"fog is not armed during preparation");
+                Move(session.FinishPosition);Check(!session.TryStartSession(),"start rejected outside cabin zone");
+                Move(session.StartPosition);Check(session.TryStartSession(),"start accepted in start zone");
+                Check(!session.TryStartSession(),"second start does not restart timer");
+                Check(!cps[1].GetComponent<RingSocketInteractor>().CanSelect((IXRSelectInteractable)ring)&&!cps[1].IsCompleted,"CP2 blocked before CP1");
+                Check(session.Message.Contains("CP1"),"wrong-order feedback names required checkpoint");
+                Move(session.FinishPosition);Check(!session.TryFinish(),"early finish rejected");
+                firstTime=session.ElapsedSeconds;waitUntil=EditorApplication.timeSinceStartup+.3;stage=1;return;
+            }
+            if(stage==1)
+            {
+                Check(session.ElapsedSeconds>firstTime,"clock advances while running");
+                Select(0);Check(cps[0].IsCompleted&&session.CompletedCount==1&&session.Splits.Count==1,"real XR selection validates CP1 once");
+                Check(UnityEngine.Object.FindAnyObjectByType<FogManager>().cp1Validat,"valid CP1 arms fog");
+                waitUntil=EditorApplication.timeSinceStartup+.3;stage=11;return;
+            }
+            if(stage==11)
+            {
+                Check(ring.interactorsSelecting.Contains(cps[0].GetComponent<RingSocketInteractor>()),"validated ring remains attached across XR updates");
+                Check(!cps[2].GetComponent<RingSocketInteractor>().CanSelect((IXRSelectInteractable)ring),"CP3 blocked before CP2");
+                Select(1);Select(2);Check(session.CompletedCount==3&&session.Splits.Count==3,"CP1 CP2 CP3 produce three ordered split times");
+                Check(session.Splits[0]<=session.Splits[1]&&session.Splits[1]<=session.Splits[2],"splits use cumulative monotonic clock");
+                Check(session.State==CourseState.Running,"CP3 alone does not finish course");
+                Move(session.FinishPosition);Check(session.TryFinish(),"finish accepted after all checkpoints");
+                Check(!session.TryFinish(),"finish is idempotent");
+                firstTime=session.ElapsedSeconds;waitUntil=EditorApplication.timeSinceStartup+.3;stage=2;return;
+            }
+            if(stage==2)
+            {
+                Check(session.ElapsedSeconds==firstTime,"result clock is frozen");
+                var survival=UnityEngine.Object.FindAnyObjectByType<SurvivalManager>();survival.SetHunger(0);survival.TakeDamage(2);
+                var map=UnityEngine.Object.FindAnyObjectByType<HandheldTrailMap>();var before=map.MapTexture.GetPixels32();
+                UnityEngine.Object.FindAnyObjectByType<FogManager>().PornesteCeataCuIntarziere();
+                session.ResetSession();
+                Check(session.State==CourseState.Preparing&&session.CompletedCount==0&&session.Splits.Count==0&&session.ElapsedSeconds==0,"reset clears course progress and clock");
+                Check(cps.All(c=>!c.IsCompleted),"reset clears every checkpoint");
+                Check(!before.SequenceEqual(map.MapTexture.GetPixels32()),"reset redraws uncompleted map markers");
+                Check(survival.CurrentHealth==survival.MaxHealth&&survival.CurrentHunger==survival.MaxHunger&&survival.CurrentStamina==survival.MaxStamina,"reset restores all survival resources");
+                Check(!ring.isSelected,"reset releases ring from XR socket");
+                Check(session.CanStartHere,"reset returns HMD to start zone");
+                var fog=UnityEngine.Object.FindAnyObjectByType<FogManager>();Check(!fog.cp1Validat&&Mathf.Approximately(RenderSettings.fogDensity,fog.densitateNormala),"reset restores fog and clears armed hazard");
+                firstTime=survival.CurrentHunger;
+                waitUntil=EditorApplication.timeSinceStartup+2.4;stage=3;return;
+            }
+            if(stage==3)
+            {
+                var survival=UnityEngine.Object.FindAnyObjectByType<SurvivalManager>();
+                var fog=UnityEngine.Object.FindAnyObjectByType<FogManager>();
+                Check(Mathf.Approximately(RenderSettings.fogDensity,fog.densitateNormala),"reset cancels delayed fog coroutine");
+                Check(survival.SessionPaused&&survival.CurrentHunger==firstTime,"preparation pauses survival consumption");
+                Check(session.TryStartSession(),"second attempt can start");survival.SetHealth(0);
+                Check(session.State==CourseState.Failed,"death ends current attempt");
+                session.ResetSession();Check(session.State==CourseState.Preparing&&!survival.IsDead,"reset after death recovers session");
+                File.WriteAllLines(ReportPath,report);Debug.Log("COURSE INTEGRATION CHECKS PASSED");
+                SessionState.SetBool("CourseChecksActive",false);EditorApplication.update-=Tick;EditorApplication.isPlaying=false;
+            }
+        }
+        catch(Exception ex){report.Add("FAIL "+ex);File.WriteAllLines(ReportPath,report);Debug.LogException(ex);SessionState.SetBool("CourseChecksActive",false);EditorApplication.update-=Tick;EditorApplication.isPlaying=false;}
+    }
+}
