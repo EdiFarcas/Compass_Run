@@ -1,3 +1,39 @@
+# Verificare integrare — 7 decembrie 2026
+
+## Rezultat actual
+
+- **160 verificări Play Mode trecute, 0 eșecuri**, în scena reală `SimulareVR`.
+- Build macOS de dezvoltare: **Succeeded, 0 erori, 4 avertismente**, 225.262.899 bytes. Avertismentele de build provin din shader-ele Nyxis/URP_Grass și TextMeshPro/Mobile/Distance Field (directive/keyword depreciate).
+- Executabilul a fost pornit separat: scena corectă, panou de start, inventar, resurse și sticlă vizibile; clickul pe start pornește cronometrul; F4 consumă 200 ml (100% → 87%, 1,5 L → 1,3 L) și crește hidratarea.
+
+## Acoperire
+
+- Start explicit, CP1 → CP2 → CP3, respingerea punctelor greșite, timpi intermediari, sosire, rezultate, restart și recuperare după moarte.
+- Spawn lângă cabană, offset HMD, coliziuni și regenerare cu seed-uri diferite.
+- Inventar: tastă F1 prin Input System, depozitare/scoatere, slot eliberat la drop/socket, eliberare prin grip după echipare și resetare fără obiecte ascunse.
+- **Toate cele șase obiecte × ambele mâini**: detecție prin collider, selecție automată la grip și eliberare automată. Aceste verificări nu apelează SelectEnter pentru apucare.
+- Harta păstrează textura și progresul după inventar; se reconstruiește și la regenerarea terenului cât timp era depozitată.
+- Apă: volum/hidratare, consum parțial, cooldown, sticlă goală, Activate XR, F4, fizică după eliberare, resetare când este depozitată, pauza resurselor și deshidratare în cursă.
+- Vreme: declanșare după CP1, ploaie/cer/sunet, lumină stabilă, oprire la CP2 și repetare după resetare.
+- Fluier, particule spray și sunetul checkpoint-ului.
+- Input Enter/F1/F4; click pe panou și sloturi; comenzi separate de simulator.
+
+## Reproducere
+
+Cu Play oprit: Tools → Compass Run → Run Course Integration Checks. Raport complet: `/tmp/compass-course-checks.txt`.
+
+Pentru testul de apucare separat: Tools → Compass Run → Run Grip Interaction Checks.
+
+Build: Tools → Compass Run → Build macOS Integration Check. Raport: `/tmp/compass-build-check.txt`; executabilul și copia raportului sunt în `Backups/BuildValidation-Dec07` (excluse din Git).
+
+## Limite
+
+Validare pe calculator, cu XR Device Simulator și input XR simulat. Confortul și funcționarea pe o cască fizică necesită o sesiune pe dispozitiv. Logul executabilului semnalează și shader-ul URP `PaniniProjection` eliminat prin stripping; acesta nu este un test de gameplay eșuat.
+
+---
+
+## Raport anterior
+
 # Integrare edi + elina1 — 23 noiembrie 2026
 
 Main remote a fost actualizat de la 3c9aa71 la 856f85f. Integrarea edi (8b69c4e) a fost publicată în main prin be609b6. Conflictul scenei a fost rezolvat păstrând managerul de ceață, skybox-ul zi/noapte și ambele obiecte rădăcină.

@@ -8,10 +8,20 @@ Scena: Assets/Scenes/SimulareVR.unity. Play, apoi click în Game.
 - Mouse + WASD, Q/E: deplasează controlerul selectat.
 - R: comută mouse-ul între deplasare și rotație; Left Ctrl inversează temporar modul.
 - Ține click dreapta: manipulează casca/capul.
-- Ține G: grip, apucare; eliberează G pentru a da drumul.
+- Ține G pentru apucare; eliberează G pentru a da drumul. După F1, ține și eliberează G ca să lași jos obiectul echipat.
 - Click stânga: trigger.
 - Tab: schimbă dispozitivul selectat.
 - Backslash: blochează/deblochează cursorul.
 - Escape: oprește manipularea dispozitivului.
 
 Rig, modele de controlere, simulator și input actions copiate din Tema2_VR, XR Interaction Toolkit 3.6.1. Obiectele mici au XR Grab Interactable și fizică.
+
+## Comenzi joc (separate de simulator)
+
+- Enter: start la cabană.
+- F1: echipează obiectul selectat din inventar.
+- F2: depozitează obiectul ținut în mână.
+- F3: următorul slot (sau click direct pe slot).
+- F4: bea apă; trăgaciul funcționează și pe sticla ținută în mână.
+- Pe Mac poate fi necesară tasta Fn pentru F1–F4.
+- Numerele 1–9 rămân comenzile simulatorului, fără selectarea simultană a sloturilor.

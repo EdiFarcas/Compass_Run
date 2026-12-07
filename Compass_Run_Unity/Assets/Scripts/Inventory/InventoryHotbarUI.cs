@@ -213,6 +213,7 @@ namespace CompassRun.Inventory
                 case InventoryItemIconType.Whistle: return whistleIconSprite != null ? whistleIconSprite : InventoryUISpriteGenerator.GetRuntimeIcon(iconType);
                 case InventoryItemIconType.Spray: return sprayIconSprite != null ? sprayIconSprite : InventoryUISpriteGenerator.GetRuntimeIcon(iconType);
                 case InventoryItemIconType.Ring: return ringIconSprite != null ? ringIconSprite : InventoryUISpriteGenerator.GetRuntimeIcon(iconType);
+                case InventoryItemIconType.Water: return InventoryUISpriteGenerator.GetRuntimeIcon(iconType);
                 default: return genericIconSprite != null ? genericIconSprite : InventoryUISpriteGenerator.GetRuntimeIcon(InventoryItemIconType.Generic);
             }
         }

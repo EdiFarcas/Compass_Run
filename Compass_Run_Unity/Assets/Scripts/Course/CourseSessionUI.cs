@@ -86,7 +86,7 @@ namespace CompassRun.Course
             go.transform.SetParent(transform,false);
             var rt=go.GetComponent<RectTransform>();rt.sizeDelta=new Vector2(width,height);rt.localScale=Vector3.one*.0013f;
             var canvas=go.GetComponent<Canvas>();canvas.renderMode=RenderMode.WorldSpace;canvas.sortingOrder=30;
-            go.GetComponent<Image>().color=Ink;
+            go.GetComponent<Image>().color=Ink;go.GetComponent<Image>().raycastTarget=false;
             Fill(rt,"Accent",0,0,width,4,Accent);
             return rt;
         }
@@ -178,7 +178,7 @@ namespace CompassRun.Course
                 }
             }
             startButton.interactable=session.CanStartHere&&session.IsReady;
-            startHint.text=!session.IsReady?"Traseul nu este disponibil.":!session.CanStartHere?"Apropie-te de zona START.":state==CourseState.Preparing?"Poți folosi și tasta E pe PC.":"Reluarea te întoarce la start.";
+            startHint.text=!session.IsReady?"Traseul nu este disponibil.":!session.CanStartHere?"Apropie-te de zona START.":state==CourseState.Preparing?"Poți folosi și tasta Enter pe PC.":"Reluarea te întoarce la start.";
             if(state!=CourseState.Running)return;
             if(Time.unscaledTime>=nextClockRefresh){clock.text=Format(session.ElapsedSeconds);nextClockRefresh=Time.unscaledTime+.1f;}
             goal.text=session.CompletedCount<3?"Următorul: CP"+(session.CompletedCount+1):"Spre poarta de sosire";

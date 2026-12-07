@@ -4,23 +4,32 @@ using UnityEngine.XR;
 
 namespace CompassRun.Survival
 {
+    public enum HudAnchorCorner
+    {
+        BottomLeft = 0,
+        BottomRight = 1
+    }
+
     /// <summary>
-    /// Anchors the World Space Survival HUD cleanly in the bottom-left corner of the player's view.
-    /// Automatically adapts between flat-screen Play Mode (XR Device Simulator, any aspect ratio)
-    /// and an active VR headset (comfortable stereo sweet-spot offset with subtle inward angle).
+    /// Anchors a World Space Survival HUD panel cleanly in the bottom-left or bottom-right corner
+    /// of the player's view. Automatically adapts between flat-screen Play Mode (XR Device Simulator,
+    /// any aspect ratio) and an active VR headset (comfortable stereo sweet-spot offset).
     /// </summary>
     [DisallowMultipleComponent]
     public class SurvivalHUDAnchor : MonoBehaviour
     {
-        [Header("Referință Cameră (auto-detectată dacă este goală)")]
+        [Header("Referință Cameră & Colț Ancorare")]
         [SerializeField] private Camera targetCamera;
 
-        [Header("Poziționare Desktop / XR Device Simulator (Viewport Stânga-Jos)")]
+        [Tooltip("Colțul ecranului unde este ancorat panoul (Stânga-Jos pentru HUD principal, Dreapta-Jos pentru HUD Sete).")]
+        [SerializeField] private HudAnchorCorner anchorCorner = HudAnchorCorner.BottomLeft;
+
+        [Header("Poziționare Desktop / XR Device Simulator")]
         [Tooltip("Distanța în metri față de Main Camera (peste nearClipPlane, sub obiectele îndepărtate).")]
         [Range(0.35f, 1.5f)]
         [SerializeField] private float hudDistance = 0.62f;
 
-        [Tooltip("Marginea orizontală din stânga (fracție din lățimea ecranului).")]
+        [Tooltip("Marginea orizontală față de marginea stângă/dreaptă (fracție din lățimea ecranului).")]
         [Range(0.01f, 0.25f)]
         [SerializeField] private float leftMarginViewport = 0.025f;
 
@@ -115,13 +124,17 @@ namespace CompassRun.Survival
                 desiredScale = targetWorldHeight / rectHeight;
                 float targetWorldWidth = rectWidth * desiredScale;
 
-                // Poziționare curată în colțul stânga-jos (pivotul Canvas-ului este centrat la 0.5, 0.5)
-                float localX = -frustumWidth * 0.5f + frustumWidth * leftMarginViewport + targetWorldWidth * 0.5f;
+                // Poziționare simetrică în colțul stânga-jos sau dreapta-jos
+                bool isRight = anchorCorner == HudAnchorCorner.BottomRight;
+                float localX = isRight
+                    ? (frustumWidth * 0.5f - frustumWidth * leftMarginViewport - targetWorldWidth * 0.5f)
+                    : (-frustumWidth * 0.5f + frustumWidth * leftMarginViewport + targetWorldWidth * 0.5f);
                 float localY = -frustumHeight * 0.5f + frustumHeight * bottomMarginViewport + targetWorldHeight * 0.5f;
 
                 desiredWorldPos = camT.TransformPoint(new Vector3(localX, localY, hudDistance));
-                // Ușor orientat către cameră, aproape plat pentru claritate maximă pe monitor
-                desiredWorldRot = camT.rotation * Quaternion.Euler(2f, 4f, 0f);
+                // Ușor orientat către cameră, simetric stânga / dreapta
+                float yaw = isRight ? -4f : 4f;
+                desiredWorldRot = camT.rotation * Quaternion.Euler(2f, yaw, 0f);
             }
 
             if (immediate)

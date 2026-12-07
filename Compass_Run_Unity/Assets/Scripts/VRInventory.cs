@@ -58,7 +58,7 @@ public class VRInventory : MonoBehaviour
     public bool showControlHints = true;
 
     [Tooltip("Permite selectarea directă a sloturilor cu tastele 1-9 (ca în Roblox).")]
-    public bool enableNumberKeyShortcuts = true;
+    public bool enableNumberKeyShortcuts = false;
 
     [Tooltip("Suprascrieri opționale de nume scurt, iconiță și culoare pentru obiecte.")]
     public List<ItemDisplayOverride> itemDisplayOverrides = new List<ItemDisplayOverride>();
@@ -70,6 +70,44 @@ public class VRInventory : MonoBehaviour
     public InputActionProperty storeAction;    // Bagă obiectul din mână în inventar (ex: I)
     public InputActionProperty equipAction;    // Scoate obiectul selectat în mână (ex: E)
     public InputActionProperty nextItemAction; // Mută selecția la următorul obiect (ex: Tab sau N)
+
+    private sealed class EquippedGrip
+    {
+        public XRBaseInteractor hand;
+        public XRGrabInteractable item;
+        public bool gripPressed;
+    }
+    private readonly List<EquippedGrip> equippedGrips = new List<EquippedGrip>();
+
+    private static void ReleaseFromHand(IXRSelectInteractor hand, XRGrabInteractable item)
+    {
+        if (hand is XRBaseInteractor input && input.isPerformingManualInteraction)
+            input.EndManualInteraction();
+        else if (item.interactionManager)
+            item.interactionManager.SelectExit(hand, item);
+    }
+
+    private void UpdateEquippedGrips()
+    {
+        for (int i = equippedGrips.Count - 1; i >= 0; i--)
+        {
+            var grip = equippedGrips[i];
+            if (!grip.hand || !grip.item || !grip.hand.isPerformingManualInteraction)
+            { equippedGrips.RemoveAt(i); continue; }
+            // Equipped items stay in hand until the player takes over with a physical grip.
+            // Holding and releasing grip then drops normally, exactly like a direct pickup.
+            if (grip.hand is XRBaseInputInteractor input)
+            {
+                bool pressed = input.selectInput.ReadIsPerformed();
+                if (pressed) grip.gripPressed = true;
+                else if (grip.gripPressed)
+                {
+                    grip.hand.EndManualInteraction();
+                    equippedGrips.RemoveAt(i);
+                }
+            }
+        }
+    }
 
     private const int MaxSlots = 9;
     private readonly List<InventorySlotEntry> slots = new List<InventorySlotEntry>();
@@ -109,9 +147,10 @@ public class VRInventory : MonoBehaviour
             if (!slot.item) continue;
             if (slot.item.interactionManager)
                 foreach (var hand in slot.item.interactorsSelecting.ToArray())
-                    slot.item.interactionManager.SelectExit(hand, slot.item);
+                    ReleaseFromHand(hand, slot.item);
             slot.item.gameObject.SetActive(true);
         }
+        equippedGrips.Clear();
         int initialSlots = Mathf.Clamp(Mathf.Max(slotCount, startingItems.Count), 1, MaxSlots);
         slots.Clear();
         for (int i = 0; i < initialSlots; i++)
@@ -167,6 +206,7 @@ public class VRInventory : MonoBehaviour
         if (enableNumberKeyShortcuts)
             HandleNumberKeyInput();
 
+        UpdateEquippedGrips();
         SyncDroppedOrMissingItems();
     }
 
@@ -301,8 +341,8 @@ public class VRInventory : MonoBehaviour
         if (FindSlotIndexOf(held) < 0 && FindFirstEmptySlotIndex() < 0 && slots.Count >= MaxSlots)
             return false;
 
-        if (activeHand.interactionManager != null)
-            activeHand.interactionManager.SelectExit(activeHand, (IXRSelectInteractable)held);
+        ReleaseFromHand(activeHand, held);
+        equippedGrips.RemoveAll(grip => grip.item == held);
         foreach (var audio in held.GetComponentsInChildren<AudioSource>()) audio.Stop();
         foreach (var particles in held.GetComponentsInChildren<ParticleSystem>())
             particles.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
@@ -380,7 +420,7 @@ public class VRInventory : MonoBehaviour
         item.gameObject.SetActive(true);
 
         if (freeHand.interactionManager != null)
-            freeHand.interactionManager.SelectEnter(freeHand, (IXRSelectInteractable)item);
+            freeHand.StartManualInteraction((IXRSelectInteractable)item);
 
         if (!item.interactorsSelecting.Contains(freeHand))
         {
@@ -389,6 +429,7 @@ public class VRInventory : MonoBehaviour
         }
 
         // Păstrăm obiectul în caseta sa pătrată (stil Roblox) marcat ca "în mână"
+        equippedGrips.Add(new EquippedGrip { hand = freeHand, item = item });
         entry.isStored = false;
         entry.equippedTimestamp = Time.unscaledTime;
         UpdateUI();
@@ -568,6 +609,14 @@ public class VRInventory : MonoBehaviour
             return;
         }
 
+        if (lower.Contains("waterbottle") || lower.Contains("sticl"))
+        {
+            shortName = "Apă";
+            iconType = InventoryItemIconType.Water;
+            iconTint = new Color(.22f, .74f, .97f);
+            return;
+        }
+
         if (lower.Contains("inel") || lower.Contains("ring"))
         {
             shortName = "Inel";
@@ -613,15 +662,15 @@ public class VRInventory : MonoBehaviour
 
     private string BuildControlHintText()
     {
-        string nextKey = GetShortBindingLabel(nextItemAction, "N");
-        string equipKey = GetShortBindingLabel(equipAction, "G");
-        string storeKey = GetShortBindingLabel(storeAction, "I");
+        string nextKey = GetShortBindingLabel(nextItemAction, "F3");
+        string equipKey = GetShortBindingLabel(equipAction, "F1");
+        string storeKey = GetShortBindingLabel(storeAction, "F2");
 
         string selectPart = enableNumberKeyShortcuts
             ? $"1-{slots.Count}/{nextKey} Select"
             : $"{nextKey} Select";
 
-        return $"{selectPart}  •  {equipKey} Scoate  •  {storeKey} Pune";
+        return $"{selectPart}  •  {equipKey} Scoate  •  {storeKey} Pune  •  F4 Bea";
     }
 
     private static string GetShortBindingLabel(InputActionProperty prop, string fallback)
@@ -644,7 +693,7 @@ public class VRInventory : MonoBehaviour
         XROrigin origin = FindAnyObjectByType<XROrigin>();
         XRBaseInteractor[] all = origin != null
             ? origin.GetComponentsInChildren<XRBaseInteractor>(true)
-            : FindObjectsByType<XRBaseInteractor>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+            : FindObjectsByType<XRBaseInteractor>(FindObjectsInactive.Include);
 
         foreach (XRBaseInteractor interactor in all)
         {

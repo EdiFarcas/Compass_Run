@@ -72,7 +72,9 @@ namespace CompassRun.Checkpoints
                 foreach (var selector in previousSelectors)
                 {
                     marker.RequireGripRelease(selector);
-                    interactionManager.SelectExit(selector, ring);
+                    if (selector is XRBaseInteractor hand && hand.isPerformingManualInteraction)
+                        hand.EndManualInteraction();
+                    else interactionManager.SelectExit(selector, ring);
                 }
                 if (CanSelect(ring))
                     interactionManager.SelectEnter(this, ring);

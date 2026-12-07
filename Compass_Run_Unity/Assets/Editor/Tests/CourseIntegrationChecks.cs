@@ -19,6 +19,25 @@ public static class CourseIntegrationChecks
     static int stage; static double waitUntil; static double firstTime;
     static Vector3 boardPosition; static Quaternion boardRotation;
     static Color32[] storedMapPixels;
+    static UnityEngine.XR.Interaction.Toolkit.Inputs.Readers.XRInputButtonReader.InputSourceMode selectMode;
+    static XRGrabInteractable[] gripItems;
+    static XRBaseInputInteractor[] gripHands;
+    static int gripIndex;
+    static XRGrabInteractable gripItem;
+    static Vector3 gripPosition; static Quaternion gripRotation;
+    static bool gripKinematic, gripGravity;
+    static UnityEngine.InputSystem.Keyboard testKeyboard, previousKeyboard;
+    static void PressTestKey(UnityEngine.InputSystem.Key key)
+    {
+        previousKeyboard=UnityEngine.InputSystem.Keyboard.current;
+        testKeyboard=UnityEngine.InputSystem.InputSystem.AddDevice<UnityEngine.InputSystem.Keyboard>("Course integration keyboard");
+        UnityEngine.InputSystem.InputSystem.QueueStateEvent(testKeyboard,new UnityEngine.InputSystem.LowLevel.KeyboardState(key));
+    }
+    static void ClearTestKeyboard()
+    {
+        if(testKeyboard!=null){UnityEngine.InputSystem.InputSystem.RemoveDevice(testKeyboard);testKeyboard=null;}
+        if(previousKeyboard!=null&&previousKeyboard.added)previousKeyboard.MakeCurrent();previousKeyboard=null;
+    }
     static CourseSession session; static XRGrabInteractable ring; static CheckpointObjective[] cps;
     const string ReportPath = "/tmp/compass-course-checks.txt";
     [MenuItem("Tools/Compass Run/Run Course Integration Checks")]
@@ -26,14 +45,16 @@ public static class CourseIntegrationChecks
     {
         if (EditorApplication.isPlayingOrWillChangePlaymode || EditorSceneManager.GetActiveScene().isDirty) {Debug.LogWarning("Stop Play and save the scene before course checks.");return;}
         EditorSceneManager.OpenScene("Assets/Scenes/SimulareVR.unity");
-        report.Clear();stage=0;SessionState.SetBool("CourseChecksActive",true);
+        report.Clear();stage=0;SessionState.SetBool("CourseGripOnly",false);SessionState.SetBool("CourseChecksActive",true);
         EditorApplication.playModeStateChanged -= State;EditorApplication.playModeStateChanged += State;
         EditorApplication.isPaused=false;EditorApplication.isPlaying=true;
     }
+    [MenuItem("Tools/Compass Run/Run Grip Interaction Checks")]
+    public static void RunGripOnly(){Run();SessionState.SetBool("CourseGripOnly",true);}
     static void State(PlayModeStateChange state)
     {
-        if(state==PlayModeStateChange.EnteredPlayMode && SessionState.GetBool("CourseChecksActive",false)){EditorApplication.update-=Tick;EditorApplication.update+=Tick;stage=0;}
-        if(state==PlayModeStateChange.ExitingPlayMode)EditorApplication.update-=Tick;
+        if(state==PlayModeStateChange.EnteredPlayMode && SessionState.GetBool("CourseChecksActive",false)){EditorApplication.update-=Tick;EditorApplication.update+=Tick;stage=SessionState.GetBool("CourseGripOnly",false)?-1:0;}
+        if(state==PlayModeStateChange.ExitingPlayMode){EditorApplication.update-=Tick;ClearTestKeyboard();}
     }
     [InitializeOnLoadMethod] static void Subscribe(){EditorApplication.playModeStateChanged-=State;EditorApplication.playModeStateChanged+=State;}
     static void Check(bool ok,string name){if(!ok)throw new Exception(name);report.Add("PASS "+name);}
@@ -42,7 +63,12 @@ public static class CourseIntegrationChecks
         var camera=Camera.main;var origin=UnityEngine.Object.FindAnyObjectByType<XROrigin>();
         var delta=p+Vector3.up*1.6f-camera.transform.position;origin.transform.position+=delta;Physics.SyncTransforms();
     }
-    static void Release(){foreach(var selector in ring.interactorsSelecting.ToArray())ring.interactionManager.SelectExit(selector,ring);}
+    static void ReleaseGrab(IXRSelectInteractor selector, XRGrabInteractable grab)
+    {
+        if(selector is XRBaseInteractor hand&&hand.isPerformingManualInteraction)hand.EndManualInteraction();
+        else grab.interactionManager.SelectExit(selector,grab);
+    }
+    static void Release(){foreach(var selector in ring.interactorsSelecting.ToArray())ReleaseGrab(selector,ring);}
     static void Select(int index)
     {
         Release();ring.transform.position=cps[index].transform.position;
@@ -54,6 +80,15 @@ public static class CourseIntegrationChecks
         if(EditorApplication.isPaused||!EditorApplication.isPlaying||Time.timeSinceLevelLoad<4||EditorApplication.timeSinceStartup<waitUntil)return;
         try
         {
+            if(stage==-1)
+            {
+                session=UnityEngine.Object.FindAnyObjectByType<CourseSession>();Check(session&&session.IsReady,"scene ready for direct grip checks");
+                session.ResetSession();Move(session.StartPosition);
+                gripItems=UnityEngine.Object.FindObjectsByType<XRGrabInteractable>().OrderBy(g=>g.name).ToArray();
+                var inventory=UnityEngine.Object.FindAnyObjectByType<VRInventory>();
+                gripHands=new[]{(XRBaseInputInteractor)inventory.rightHandInteractor,(XRBaseInputInteractor)inventory.leftHandInteractor};
+                gripIndex=0;waitUntil=EditorApplication.timeSinceStartup+1;stage=29;return;
+            }
             if(stage==0)
             {
                 session=UnityEngine.Object.FindAnyObjectByType<CourseSession>();Check(session&&session.IsReady,"scene has ready course with three generated checkpoints");
@@ -91,6 +126,7 @@ public static class CourseIntegrationChecks
                 Check(session.ElapsedSeconds>firstTime,"clock advances while running");
                 Select(0);Check(cps[0].IsCompleted&&session.CompletedCount==1&&session.Splits.Count==1,"real XR selection validates CP1 once");
                 Check(UnityEngine.Object.FindAnyObjectByType<FogManager>().cp1Validat,"valid CP1 arms fog");
+                Check(cps[0].GetComponent<AudioSource>().isPlaying,"checkpoint validation plays confirmation sound");
                 waitUntil=EditorApplication.timeSinceStartup+.3;stage=11;return;
             }
             if(stage==11)
@@ -180,6 +216,7 @@ public static class CourseIntegrationChecks
                 var storm=UnityEngine.Object.FindAnyObjectByType<StormManager>();
                 Check(storm&&storm.cp1Validat&&storm.IsStormActive,"validated CP1 and course progress trigger storm: active="+storm.IsStormActive+" armed="+storm.cp1Validat+" finished="+storm.IsHazardFinished+" state="+session.State+" player="+storm.jucator.position+" cp1="+storm.cp1.position+" cp2="+storm.cp2.position);
                 Check(storm.sistemPloaie&&storm.sistemPloaie.isPlaying&&RenderSettings.skybox==storm.skyboxFurtuna,"storm starts rain and overcast sky");
+                Check(storm.audioPloaie&&storm.audioPloaie.isPlaying&&storm.sunetTunet&&storm.audioTunet,"storm has playing rain audio and connected thunder");
                 firstTime=UnityEngine.Object.FindAnyObjectByType<DayNightCycle>().sun.intensity;
                 waitUntil=EditorApplication.timeSinceStartup+.4;stage=7;return;
             }
@@ -215,18 +252,18 @@ public static class CourseIntegrationChecks
                 Check(!storm.IsStormActive&&!storm.sistemPloaie.isPlaying&&RenderSettings.skybox!=storm.skyboxFurtuna,"reset during storm clears effects and restores sky");
                 var inventory=UnityEngine.Object.FindAnyObjectByType<VRInventory>();
                 Check(inventory&&inventory.hotbarUI&&inventory.OccupiedCount==0,"inventory starts with one empty hotbar");
-                Check(inventory.equipAction.action.bindings.Any(b=>b.path=="<Keyboard>/g")&&inventory.nextItemAction.action.bindings.Any(b=>b.path=="<Keyboard>/n")&&inventory.storeAction.action.type==UnityEngine.InputSystem.InputActionType.Button,"inventory controls avoid course start and simulator Tab");
+                Check(inventory.equipAction.action.bindings.Any(b=>b.path=="<Keyboard>/f1")&&inventory.nextItemAction.action.bindings.Any(b=>b.path=="<Keyboard>/f3")&&inventory.storeAction.action.type==UnityEngine.InputSystem.InputActionType.Button,"inventory controls avoid simulator grab and mode keys");
                 var map=UnityEngine.Object.FindAnyObjectByType<HandheldTrailMap>();var grab=map.GetComponent<XRGrabInteractable>();
                 var hand=inventory.rightHandInteractor;
                 hand.interactionManager.SelectEnter(hand,(IXRSelectInteractable)grab);
                 Check(inventory.TryStoreHeldItem()&&inventory.IsStored(grab)&&!grab.gameObject.activeSelf&&inventory.OccupiedCount==1,"real XR-held map stores in inventory");
-                Check(inventory.TryEquipSelectedSlot()&&grab.isSelected&&grab.gameObject.activeSelf,"stored map equips into controller");
+                PressTestKey(UnityEngine.InputSystem.Key.F1);
                 waitUntil=EditorApplication.timeSinceStartup+.3;stage=20;return;
             }
             if(stage==20)
             {
                 var inventory=UnityEngine.Object.FindAnyObjectByType<VRInventory>();var map=UnityEngine.Object.FindAnyObjectByType<HandheldTrailMap>();
-                Check(map.GetComponent<XRGrabInteractable>().isSelected,"equipped item remains in hand across XR updates");
+                Check(map.GetComponent<XRGrabInteractable>().isSelected,"F1 keyboard binding equips map and holds it across XR updates");ClearTestKeyboard();
                 Check(map.MapTexture&&map.GetComponentsInChildren<Renderer>().Any(r=>r.enabled),"equipped map keeps generated terrain texture");
                 Check(inventory.TryStoreHeldItem(),"equipped map can be stored again");
                 storedMapPixels=map.MapTexture.GetPixels32();
@@ -240,8 +277,24 @@ public static class CourseIntegrationChecks
                 var pointer=new UnityEngine.EventSystems.PointerEventData(UnityEngine.EventSystems.EventSystem.current){position=point};
                 var hits=new List<UnityEngine.EventSystems.RaycastResult>();UnityEngine.EventSystems.EventSystem.current.RaycastAll(pointer,hits);
                 Check(hits.Count>0&&hits[0].gameObject.GetComponentInParent<CompassRun.Inventory.InventorySlotView>(),"mouse raycast reaches inventory slot at bottom of view");
-                var grab=map.GetComponent<XRGrabInteractable>();foreach(var selector in grab.interactorsSelecting.ToArray())grab.interactionManager.SelectExit(selector,grab);
-                waitUntil=EditorApplication.timeSinceStartup+.4;stage=21;return;
+                var hand=(XRBaseInputInteractor)inventory.rightHandInteractor;
+                selectMode=hand.selectInput.inputSourceMode;
+                hand.selectInput.inputSourceMode=UnityEngine.XR.Interaction.Toolkit.Inputs.Readers.XRInputButtonReader.InputSourceMode.ManualValue;
+                hand.selectInput.manualPerformed=true;
+                waitUntil=EditorApplication.timeSinceStartup+.2;stage=201;return;
+            }
+            if(stage==201)
+            {
+                var inventory=UnityEngine.Object.FindAnyObjectByType<VRInventory>();var hand=(XRBaseInputInteractor)inventory.rightHandInteractor;
+                Check(hand.hasSelection&&hand.isPerformingManualInteraction,"equipped item remains held when player presses physical grip");
+                hand.selectInput.manualPerformed=false;waitUntil=EditorApplication.timeSinceStartup+.3;stage=202;return;
+            }
+            if(stage==202)
+            {
+                var inventory=UnityEngine.Object.FindAnyObjectByType<VRInventory>();var hand=(XRBaseInputInteractor)inventory.rightHandInteractor;
+                Check(!hand.hasSelection&&!hand.isPerformingManualInteraction,"releasing physical grip drops equipped item and clears manual XR state");
+                hand.selectInput.inputSourceMode=selectMode;
+                waitUntil=EditorApplication.timeSinceStartup+.2;stage=21;return;
             }
             if(stage==21)
             {
@@ -269,10 +322,145 @@ public static class CourseIntegrationChecks
                 var inventory=UnityEngine.Object.FindAnyObjectByType<VRInventory>();
                 Check(cps[0].IsCompleted&&ring.isSelected&&inventory.OccupiedCount==0,"socket validation frees ring inventory slot while keeping ring installed");
                 session.ResetSession();
+                waitUntil=EditorApplication.timeSinceStartup+.3;stage=24;return;
+            }
+            if(stage==24)
+            {
+                var map=UnityEngine.Object.FindAnyObjectByType<HandheldTrailMap>();var inventoryForMap=UnityEngine.Object.FindAnyObjectByType<VRInventory>();
+                var mapGrab=map.GetComponent<XRGrabInteractable>();inventoryForMap.rightHandInteractor.interactionManager.SelectEnter(inventoryForMap.rightHandInteractor,(IXRSelectInteractable)mapGrab);
+                int generation=map.GenerationCount;Check(inventoryForMap.TryStoreHeldItem(),"paper map stores before terrain regeneration");
+                var generator=UnityEngine.Object.FindAnyObjectByType<TrailGenerator>();generator.seed=9207;generator.Generate();
+                Check(map.gameObject.activeSelf&&map.GenerationCount>generation,"regenerating course rebuilds cached paper even when stored in inventory");
+                var bottle=UnityEngine.Object.FindAnyObjectByType<WaterBottle>();var survival=UnityEngine.Object.FindAnyObjectByType<SurvivalManager>();
+                Check(bottle&&UnityEngine.Object.FindAnyObjectByType<ThirstHUDController>(),"scene contains water bottle and hydration HUD");
+                Check(new SerializedObject(bottle).FindProperty("pcDrinkKey").intValue==(int)UnityEngine.InputSystem.Key.F4,"serialized bottle binding matches F4 drink hint");
+                Check(Mathf.Approximately(bottle.CurrentVolumeMl,1500)&&survival.CurrentThirst==survival.MaxThirst,"preparation starts fully hydrated with full 1.5L bottle");
+                Check(!bottle.TryDrinkSip(),"preparation blocks drinking and resource consumption");
+                Check(session.TryStartSession(),"hydration tests start real course");
+                survival.SetThirst(1);float volume=bottle.CurrentVolumeMl;float hydration=survival.CurrentThirst;
+                Check(bottle.TryDrinkSip()&&Mathf.Abs(bottle.CurrentVolumeMl-(volume-200))<.01f&&Mathf.Abs(survival.CurrentThirst-(hydration+2f/3f))<.001f,"200ml sip restores exactly two thirds hydration unit");
+                Check(!bottle.TryDrinkSip(),"drinking cooldown prevents repeated consumption in same frame");
+                bottle.RefillBottle();survival.SetThirst(survival.MaxThirst);
+                Check(!bottle.TryDrinkSip()&&bottle.CurrentVolumeMl==bottle.MaxVolumeMl,"full hydration never wastes bottle water");
+                bottle.RefillBottle();survival.SetThirst(survival.MaxThirst-.25f);
+                Check(bottle.TryDrinkSip()&&Mathf.Abs(bottle.CurrentVolumeMl-1425)<.01f&&survival.CurrentThirst==survival.MaxThirst,"partial final sip consumes only missing 75ml");
+                bottle.RefillBottle();survival.SetThirst(0);
+                for(int i=0;i<8;i++)bottle.DebugDrinkSip();
+                Check(bottle.IsEmpty&&Mathf.Abs(survival.CurrentThirst-survival.MaxThirst)<.001f,"eight sips empty 1.5L bottle and refill five hydration units");
+                survival.SetThirst(1);bottle.DebugDrinkSip();
+                Check(bottle.IsEmpty&&survival.CurrentThirst==1,"empty bottle cannot restore hydration");
+                session.ResetSession();session.TryStartSession();survival.SetThirst(1);
+                var inventory=UnityEngine.Object.FindAnyObjectByType<VRInventory>();var grab=bottle.GetComponent<XRGrabInteractable>();
+                inventory.rightHandInteractor.interactionManager.SelectEnter(inventory.rightHandInteractor,(IXRSelectInteractable)grab);
+                ((IXRActivateInteractable)grab).OnActivated(new UnityEngine.XR.Interaction.Toolkit.ActivateEventArgs{interactableObject=grab});
+                Check(bottle.CurrentVolumeMl<1500&&survival.CurrentThirst>1,"controller Activate drinks from held bottle");
+                Check(inventory.TryStoreHeldItem()&&inventory.IsStored(grab),"water bottle stores in inventory");
+                session.ResetSession();
+                Check(grab.gameObject.activeSelf&&bottle.CurrentVolumeMl==bottle.MaxVolumeMl&&survival.CurrentThirst==survival.MaxThirst,"restart restores stored bottle volume and player hydration");
+                waitUntil=EditorApplication.timeSinceStartup+.3;stage=25;return;
+            }
+            if(stage==25)
+            {
+                var bottle=UnityEngine.Object.FindAnyObjectByType<WaterBottle>();var body=bottle.GetComponent<Rigidbody>();
+                Check(body.isKinematic&&!body.useGravity,"reset bottle stays frozen on table after XR detach update");
+                var offset=bottle.transform.position-session.StartPosition;offset.y=0;
+                Check(offset.magnitude<15,"water bottle follows cabin and start zone");
+                var inventory=UnityEngine.Object.FindAnyObjectByType<VRInventory>();var grab=bottle.GetComponent<XRGrabInteractable>();
+                inventory.rightHandInteractor.interactionManager.SelectEnter(inventory.rightHandInteractor,(IXRSelectInteractable)grab);
+                session.TryStartSession();UnityEngine.Object.FindAnyObjectByType<SurvivalManager>().SetThirst(1);
+                PressTestKey(UnityEngine.InputSystem.Key.F4);
+                waitUntil=EditorApplication.timeSinceStartup+.2;stage=251;return;
+            }
+            if(stage==251)
+            {
+                var bottle=UnityEngine.Object.FindAnyObjectByType<WaterBottle>();
+                Check(bottle.CurrentVolumeMl<bottle.MaxVolumeMl,"F4 keyboard input drinks from held bottle");ClearTestKeyboard();
+                var grab=bottle.GetComponent<XRGrabInteractable>();foreach(var selector in grab.interactorsSelecting.ToArray())ReleaseGrab(selector,grab);
+                waitUntil=EditorApplication.timeSinceStartup+.2;stage=26;return;
+            }
+            if(stage==26)
+            {
+                var bottle=UnityEngine.Object.FindAnyObjectByType<WaterBottle>();var body=bottle.GetComponent<Rigidbody>();
+                Check(!body.isKinematic&&body.useGravity,"released bottle uses dynamic gravity");
+                session.ResetSession();
+                var survival=UnityEngine.Object.FindAnyObjectByType<SurvivalManager>();
+                var config=new SerializedObject(survival);config.FindProperty("dehydrationDamageSeconds").floatValue=1;config.ApplyModifiedPropertiesWithoutUndo();
+                survival.SetThirst(0);firstTime=survival.CurrentHealth;
+                waitUntil=EditorApplication.timeSinceStartup+1.25;stage=27;return;
+            }
+            if(stage==27)
+            {
+                var survival=UnityEngine.Object.FindAnyObjectByType<SurvivalManager>();
+                Check(survival.CurrentHealth==firstTime,"dehydration damage pauses before course start");
+                PressTestKey(UnityEngine.InputSystem.Key.Enter);waitUntil=EditorApplication.timeSinceStartup+1.3;stage=28;return;
+            }
+            if(stage==28)
+            {
+                var survival=UnityEngine.Object.FindAnyObjectByType<SurvivalManager>();
+                Check(session.State==CourseState.Running,"Enter keyboard input starts course at cabin");ClearTestKeyboard();
+                Check(survival.CurrentHealth==firstTime-1,"zero hydration damages health during running course");
+                session.ResetSession();
+                var config=new SerializedObject(survival);config.FindProperty("dehydrationDamageSeconds").floatValue=120;config.ApplyModifiedPropertiesWithoutUndo();
+                var grabs=UnityEngine.Object.FindObjectsByType<XRGrabInteractable>();var whistle=grabs.First(g=>g.name=="Fluier");var spray=grabs.First(g=>g.name=="Spray_Ursi");
+                var audio=whistle.GetComponentInChildren<AudioSource>();var particles=spray.GetComponentInChildren<ParticleSystem>();
+                Check(!audio.isPlaying&&!particles.isEmitting,"interaction effects stay idle after session reset");
+                ((IXRActivateInteractable)whistle).OnActivated(new UnityEngine.XR.Interaction.Toolkit.ActivateEventArgs{interactableObject=whistle});
+                Check(audio.clip&&audio.isPlaying,"whistle Activate plays assigned sound");audio.Stop();
+                ((IXRActivateInteractable)spray).OnActivated(new UnityEngine.XR.Interaction.Toolkit.ActivateEventArgs{interactableObject=spray});
+                Check(particles.isEmitting,"spray Activate starts smoke");particles.Simulate(.2f,true,false);particles.Play();
+                Check(particles.particleCount>0,"spray produces visible particle instances");
+                ((IXRActivateInteractable)spray).OnDeactivated(new UnityEngine.XR.Interaction.Toolkit.DeactivateEventArgs{interactableObject=spray});
+                Check(!particles.isEmitting,"spray Deactivate stops smoke");
+                particles.Stop(true,ParticleSystemStopBehavior.StopEmittingAndClear);
+                session.ResetSession();Move(session.StartPosition);
+                gripItems=UnityEngine.Object.FindObjectsByType<XRGrabInteractable>().OrderBy(g=>g.name).ToArray();
+                var inventory=UnityEngine.Object.FindAnyObjectByType<VRInventory>();
+                gripHands=new[]{(XRBaseInputInteractor)inventory.rightHandInteractor,(XRBaseInputInteractor)inventory.leftHandInteractor};
+                gripIndex=0;waitUntil=EditorApplication.timeSinceStartup+1;stage=29;return;
+            }
+            if(stage==29)
+            {
+                var hand=(NearFarInteractor)gripHands[gripIndex/gripItems.Length];gripItem=gripItems[gripIndex%gripItems.Length];
+                Check(hand.selectActionTrigger==XRBaseInputInteractor.InputTriggerType.StateChange,"physical grip uses normal press/release: "+hand.name+" / "+gripItem.name);
+                selectMode=hand.selectInput.inputSourceMode;
+                hand.selectInput.inputSourceMode=UnityEngine.XR.Interaction.Toolkit.Inputs.Readers.XRInputButtonReader.InputSourceMode.ManualValue;
+                hand.selectInput.QueueManualState(false,0);
+                gripPosition=gripItem.transform.position;gripRotation=gripItem.transform.rotation;
+                var body=gripItem.GetComponent<Rigidbody>();gripKinematic=body.isKinematic;gripGravity=body.useGravity;body.isKinematic=true;
+                var collider=gripItem.colliders.First(c=>c.enabled&&!c.isTrigger);
+                gripItem.transform.position+=hand.nearInteractionCaster.effectiveCastOrigin.position-collider.bounds.center;
+                Physics.SyncTransforms();waitUntil=EditorApplication.timeSinceStartup+.2;stage=30;return;
+            }
+            if(stage==30)
+            {
+                var hand=gripHands[gripIndex/gripItems.Length];
+                var near=(NearFarInteractor)hand;var collider=gripItem.colliders.First(c=>c.enabled&&!c.isTrigger);
+                var targets=new List<Collider>();near.nearInteractionCaster.TryGetColliderTargets(hand.interactionManager,targets);
+                Check(hand.interactablesHovered.Contains(gripItem),"near caster detects real collider: "+hand.name+" / "+gripItem.name+" collider="+collider.bounds.center+" origin="+near.nearInteractionCaster.effectiveCastOrigin.position+" targets="+string.Join(",",targets.Select(c=>c.name))+" canHover="+hand.CanHover((IXRHoverInteractable)gripItem));
+                var body=gripItem.GetComponent<Rigidbody>();body.isKinematic=gripKinematic;
+                if(!body.isKinematic){body.linearVelocity=Vector3.zero;body.angularVelocity=Vector3.zero;}
+                hand.selectInput.QueueManualState(true,1);waitUntil=EditorApplication.timeSinceStartup+.2;stage=31;return;
+            }
+            if(stage==31)
+            {
+                var hand=gripHands[gripIndex/gripItems.Length];
+                Check(gripItem.interactorsSelecting.Contains(hand)&&!hand.isPerformingManualInteraction,"grip input automatically selects object without forced SelectEnter: "+hand.name+" / "+gripItem.name);
+                hand.selectInput.QueueManualState(false,0);waitUntil=EditorApplication.timeSinceStartup+.2;stage=32;return;
+            }
+            if(stage==32)
+            {
+                var hand=gripHands[gripIndex/gripItems.Length];
+                Check(!gripItem.isSelected&&!hand.hasSelection,"grip release automatically drops object: "+hand.name+" / "+gripItem.name);
+                hand.selectInput.inputSourceMode=selectMode;
+                gripItem.transform.SetPositionAndRotation(gripPosition,gripRotation);
+                var body=gripItem.GetComponent<Rigidbody>();body.isKinematic=gripKinematic;body.useGravity=gripGravity;
+                gripIndex++;
+                if(gripIndex<gripItems.Length*gripHands.Length){waitUntil=EditorApplication.timeSinceStartup+.1;stage=29;return;}
+                session.ResetSession();
                 File.WriteAllLines(ReportPath,report);Debug.Log("COURSE INTEGRATION CHECKS PASSED");
                 SessionState.SetBool("CourseChecksActive",false);EditorApplication.update-=Tick;EditorApplication.isPlaying=false;
             }
         }
-        catch(Exception ex){report.Add("FAIL "+ex);File.WriteAllLines(ReportPath,report);Debug.LogException(ex);SessionState.SetBool("CourseChecksActive",false);EditorApplication.update-=Tick;EditorApplication.isPlaying=false;}
+        catch(Exception ex){ClearTestKeyboard();report.Add("FAIL "+ex);File.WriteAllLines(ReportPath,report);Debug.LogException(ex);SessionState.SetBool("CourseChecksActive",false);EditorApplication.update-=Tick;EditorApplication.isPlaying=false;}
     }
 }

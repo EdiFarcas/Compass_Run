@@ -18,6 +18,7 @@ public sealed class HandheldTrailMap : MonoBehaviour
     MaterialPropertyBlock previousProperties;
     Color32[] pixels, terrainPixels;
     int width, height, mapLeft, mapBottom, mapSize;
+    int mappedGenerationVersion = -1;
     Vector3 terrainOrigin, terrainSize;
     readonly List<CheckpointObjective> checkpoints = new List<CheckpointObjective>();
     public Texture2D MapTexture => texture;
@@ -27,7 +28,7 @@ public sealed class HandheldTrailMap : MonoBehaviour
     {
         if (!generator) generator = FindAnyObjectByType<TrailGenerator>();
         if (generator) generator.Generated += Rebuild;
-        if (texture && mappedMesh)
+        if (texture && mappedMesh && generator && mappedGenerationVersion == generator.GenerationVersion)
         {
             ApplyTextureToFace();
             ResubscribeCheckpoints();
@@ -122,6 +123,7 @@ public sealed class HandheldTrailMap : MonoBehaviour
         if (texture) Destroy(texture);
         texture = new Texture2D(width, height, TextureFormat.RGBA32, false) { name = "Current Trail Paper Map", wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
         ApplyTextureToFace();
+        mappedGenerationVersion = generator.GenerationVersion;
         GenerationCount++;
         DrawMarkers();
     }

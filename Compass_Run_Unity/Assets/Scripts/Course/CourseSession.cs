@@ -121,7 +121,7 @@ namespace CompassRun.Course
             spawnRotation = origin ? origin.transform.rotation : Quaternion.identity;
             if (!initialized)
             {
-                foreach (var grab in FindObjectsByType<XRGrabInteractable>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+                foreach (var grab in FindObjectsByType<XRGrabInteractable>(FindObjectsInactive.Include))
                 {
                     var body = grab.GetComponent<Rigidbody>();
                     equipment.Add(new EquipmentPose { grab = grab, parent = grab.transform.parent, position = grab.transform.localPosition,
@@ -193,7 +193,7 @@ namespace CompassRun.Course
         void Update()
         {
             if (!initialized || !playerCamera) return;
-            if (State == CourseState.Preparing && CanStartHere && Keyboard.current != null && Keyboard.current.eKey.wasPressedThisFrame) TryStartSession();
+            if (State == CourseState.Preparing && CanStartHere && Keyboard.current != null && Keyboard.current.enterKey.wasPressedThisFrame) TryStartSession();
             if (State == CourseState.Running && InZone(FinishPosition)) TryFinish();
         }
         bool InZone(Vector3 point)
@@ -225,7 +225,9 @@ namespace CompassRun.Course
                 if (!pose.grab) continue;
                 var grab = pose.grab;
                 if (grab.interactionManager)
-                    foreach (var selector in grab.interactorsSelecting.ToArray()) grab.interactionManager.SelectExit(selector, grab);
+                    foreach (var selector in grab.interactorsSelecting.ToArray())
+                        if (selector is UnityEngine.XR.Interaction.Toolkit.Interactors.XRBaseInteractor hand && hand.isPerformingManualInteraction) hand.EndManualInteraction();
+                        else grab.interactionManager.SelectExit(selector, grab);
                 grab.transform.SetParent(pose.parent, false);
                 grab.transform.localPosition = pose.position;
                 grab.transform.localRotation = pose.rotation;
@@ -245,12 +247,13 @@ namespace CompassRun.Course
                 if (controller) controller.enabled = enabledBefore;
             }
             if (survival) { survival.ResetSurvivalState(); survival.SessionPaused = true; }
+            foreach (var bottle in FindObjectsByType<WaterBottle>(FindObjectsInactive.Include)) bottle.ResetForSession();
             foreach (var storm in FindObjectsByType<StormManager>()) storm.ResetHazard();
             foreach (var fog in FindObjectsByType<FogManager>()) fog.ResetHazard();
             if (cycle) { cycle.timeOfDay = initialTimeOfDay; cycle.ApplyTimeOfDay(); }
             foreach (var map in FindObjectsByType<HandheldTrailMap>()) map.RefreshProgress();
             feedback.Stop();
-            Message = "Echipează-te. În zona START apasă Începe cursa sau E.";
+            Message = "Echipează-te. În zona START apasă Începe cursa sau Enter.";
             Physics.SyncTransforms();
             resetting = false;
             OnReset?.Invoke();

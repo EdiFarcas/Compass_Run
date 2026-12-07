@@ -9,7 +9,8 @@ namespace CompassRun.Inventory
         Map = 2,
         Whistle = 3,
         Spray = 4,
-        Ring = 5
+        Ring = 5,
+        Water = 6
     }
 
     /// <summary>
@@ -25,7 +26,7 @@ namespace CompassRun.Inventory
         private static Sprite cachedDockBorder;
         private static Sprite cachedPill;
         private static Sprite cachedDot;
-        private static readonly Sprite[] cachedIcons = new Sprite[6];
+        private static readonly Sprite[] cachedIcons = new Sprite[7];
 
         public static Sprite GetRuntimeSlotBg()
         {
@@ -90,6 +91,7 @@ namespace CompassRun.Inventory
                 case InventoryItemIconType.Whistle: return CreateWhistleIconTexture(size);
                 case InventoryItemIconType.Spray: return CreateSprayIconTexture(size);
                 case InventoryItemIconType.Ring: return CreateRingIconTexture(size);
+                case InventoryItemIconType.Water: return CompassRun.Survival.SurvivalUISpriteGenerator.CreateWaterDropIconTexture(size);
                 default: return CreateGenericItemIconTexture(size);
             }
         }

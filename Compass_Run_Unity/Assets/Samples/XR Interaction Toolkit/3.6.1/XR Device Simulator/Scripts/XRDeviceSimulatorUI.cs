@@ -27,7 +27,7 @@ namespace UnityEngine.XR.Interaction.Toolkit.Samples.DeviceSimulator
 #endif
         [SerializeField]
         [HideInInspector]
-        bool m_IsMenuOpen = true;
+        bool m_IsMenuOpen = false;
 
         bool isMenuOpen
         {

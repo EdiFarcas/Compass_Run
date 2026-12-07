@@ -61,7 +61,6 @@ public class StormManager : MonoBehaviour
     public float multiplicatorLuminaFurtuna = 0.25f;
 
     private Material skyboxOriginal;
-    private bool inTimpulFulgerului = false;
 
     void Start()
     {
@@ -241,7 +240,6 @@ public class StormManager : MonoBehaviour
 
         StopAllCoroutines();
         rutinaFulgere = null;
-        inTimpulFulgerului = false;
         flashIntensity = 0;
         if (lightning) lightning.enabled = false;
         if (audioTunet) audioTunet.Stop();
@@ -283,7 +281,6 @@ public class StormManager : MonoBehaviour
 
     IEnumerator FlashFulger()
     {
-        inTimpulFulgerului = true;
 
         flashIntensity = intensitateFulger;
         yield return new WaitForSeconds(0.1f);
@@ -293,7 +290,6 @@ public class StormManager : MonoBehaviour
         yield return new WaitForSeconds(0.12f);
         flashIntensity = 0;
 
-        inTimpulFulgerului = false;
 
         yield return new WaitForSeconds(Random.Range(0.4f, 1.2f));
         if (audioTunet != null && sunetTunet != null && furtunaActiva)
@@ -326,7 +322,7 @@ public class StormManager : MonoBehaviour
     {
         if (furtunaActiva) OpresteFurtunaDefinitiv();
         StopAllCoroutines();
-        furtunaActiva = hazardFinalizat = avertismentAfisat = cp1Validat = inTimpulFulgerului = false;
+        furtunaActiva = hazardFinalizat = avertismentAfisat = cp1Validat = false;
         timerExpunere = flashIntensity = 0;
         cp1 = cp2 = null;
         if (lightning) lightning.enabled = false;

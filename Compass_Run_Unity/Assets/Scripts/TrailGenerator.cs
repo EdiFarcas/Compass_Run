@@ -13,6 +13,7 @@ public class Trail
 public class TrailGenerator : MonoBehaviour
 {
     public event System.Action Generated;
+    public int GenerationVersion { get; private set; }
     [Header("Seed & dimensiuni")]
     public int seed = 0;                 // 0 = aleator la fiecare rulare
     public float areaSize = 250f;        // zona jucabilă (m)
@@ -98,7 +99,7 @@ public class TrailGenerator : MonoBehaviour
     public GameObject deadEndBlockerPrefab;
     public GameObject hazardZonePrefab;
 
-    public List<Trail> trails = new List<Trail>();
+    [System.NonSerialized] public List<Trail> trails = new List<Trail>();
     public List<Vector3> keyPoints = new List<Vector3>();
 
     Transform startLayoutRoot;
@@ -139,6 +140,7 @@ public class TrailGenerator : MonoBehaviour
         PlaceStartArea();
         SpawnProps();
         if (!ResolveSafeStart()) return;
+        GenerationVersion++;
         Generated?.Invoke();
     }
 
