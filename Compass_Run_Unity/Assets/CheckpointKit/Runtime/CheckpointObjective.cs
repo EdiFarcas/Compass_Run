@@ -34,6 +34,19 @@ namespace CompassRun.Checkpoints
         void Validate(SelectEnterEventArgs args)
         {
             if (!args.interactableObject.transform.GetComponent<CheckpointRing>() || !CanValidate()) return;
+            CompleteInternal();
+        }
+
+        /// <summary>Debug helper to validate this checkpoint through the exact same course validation flow.</summary>
+        public bool TryDebugValidate()
+        {
+            if (!CanValidate()) return false;
+            CompleteInternal();
+            return true;
+        }
+
+        void CompleteInternal()
+        {
             IsCompleted = true;
             RefreshIndicator();
             Debug.Log("Checkpoint validat: " + CheckpointId, this);

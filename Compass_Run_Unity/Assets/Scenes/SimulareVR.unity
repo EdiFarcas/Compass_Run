@@ -11448,6 +11448,9 @@ SceneRoots:
   - {fileID: 1960198044}
   - {fileID: 1066135316}
   - {fileID: 1384001717}
+  - {fileID: 2000000101}
+  - {fileID: 1489398391}
+  - {fileID: 1724657316}
 --- !u!114 &90887036 stripped
 MonoBehaviour:
   m_CorrespondingSourceObject: {fileID: 1178791450436251564, guid: f6336ac4ac8b4d34bc5072418cdc62a0, type: 3}
@@ -11839,6 +11842,17 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 6260996499a14d2bbb998e6a16efcf72, type: 3}
   m_Name:
   m_EditorClassIdentifier: Assembly-CSharp::CompassRun.Course.CourseSession
-  - {fileID: 2000000101}
-  - {fileID: 1489398391}
-  - {fileID: 1724657316}
+  pointsPerCheckpoint: 100
+  finishBonusPoints: 300
+  mistakePenaltyPoints: 50
+  stumblePenaltyPoints: 25
+  mistakeCooldownSeconds: 2.5
+  stumbleCooldownSeconds: 3.5
+  detectWrongBranchMistakes: 1
+  detectSprintStumbles: 1
+  steepSlopeStumbleAngle: 38
+  enableDebugKeys: 1
+  debugCheckpointKey: 98
+  debugMistakeKey: 99
+  debugStumbleKey: 100
+  debugFinishKey: 101

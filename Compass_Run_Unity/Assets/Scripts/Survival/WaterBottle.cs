@@ -1,3 +1,4 @@
+using System;
 using System.Globalization;
 using TMPro;
 using Unity.XR.CoreUtils;
@@ -91,8 +92,13 @@ namespace CompassRun.Survival
 
         public float MaxVolumeMl => maxVolumeMl;
         public float CurrentVolumeMl => currentVolumeMl;
+        public float ConsumedVolumeMl => Mathf.Max(0f, maxVolumeMl - currentVolumeMl);
+        public float SessionConsumedMl { get; private set; }
         public float VolumeNormalized => maxVolumeMl > 0.01f ? Mathf.Clamp01(currentVolumeMl / maxVolumeMl) : 0f;
         public bool IsEmpty => currentVolumeMl <= 0.5f;
+
+        /// <summary>Declanșat după fiecare înghițitură reală: (mlBautiAcum, mlRamasiInSticla).</summary>
+        public event Action<float, float> OnWaterConsumed;
 
         private void Awake()
         {
@@ -323,7 +329,9 @@ namespace CompassRun.Survival
             if (currentVolumeMl <= 0.5f)
                 currentVolumeMl = 0f;
 
+            SessionConsumedMl += consumedMl;
             UpdateLabelText();
+            OnWaterConsumed?.Invoke(consumedMl, currentVolumeMl);
 
             int percent = GetRemainingPercent();
             string litersFormatted = GetRemainingLitersFormatted();
@@ -336,6 +344,7 @@ namespace CompassRun.Survival
         public void RefillBottle()
         {
             currentVolumeMl = maxVolumeMl;
+            SessionConsumedMl = 0f;
             displayedFill = 1f;
             nextDrinkAllowedTime = 0f;
             UpdateVisuals(immediate: true);
