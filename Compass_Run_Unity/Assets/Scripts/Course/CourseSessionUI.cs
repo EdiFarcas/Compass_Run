@@ -156,8 +156,9 @@ namespace CompassRun.Course
                 // This board stays at the cabin throughout the attempt; it never follows the head.
                 startPanel.gameObject.SetActive(true);
                 startTitle.text=state==CourseState.Preparing?"Pregătit de plecare?":state==CourseState.Running?"Cursă în desfășurare":"O nouă încercare?";
+                var scenario = session.GetComponent<CompassRun.Scenario.ScenarioCoordinator>();
                 startInstructions.text=state==CourseState.Preparing?
-                    "Ia harta, busola și inelul de validare.\nParcurge CP1, CP2 și CP3, apoi treci prin poarta de sosire.":
+                    (scenario ? scenario.briefing : "Ia harta, busola și inelul de validare.\nParcurge CP1, CP2 și CP3, apoi treci prin poarta de sosire."):
                     "Acest panou rămâne la cabană.\nRevino aici dacă vrei să reiei același traseu.";
                 startActionLabel.text=state==CourseState.Preparing?"Începe cursa":state==CourseState.Running?"Reia cursa":"Reia traseul";
                 hud.gameObject.SetActive(state==CourseState.Running);

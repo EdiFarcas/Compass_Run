@@ -12,6 +12,8 @@ using UnityEngine.XR.Interaction.Toolkit.Interactors;
 
 public class VRInventory : MonoBehaviour
 {
+    public event Action<XRGrabInteractable> ItemStored;
+    public event Action<XRGrabInteractable> ItemEquipped;
     [Serializable]
     public struct ItemDisplayOverride
     {
@@ -380,6 +382,7 @@ public class VRInventory : MonoBehaviour
         }
 
         UpdateUI();
+        ItemStored?.Invoke(held);
         return true;
     }
 
@@ -433,6 +436,7 @@ public class VRInventory : MonoBehaviour
         entry.isStored = false;
         entry.equippedTimestamp = Time.unscaledTime;
         UpdateUI();
+        ItemEquipped?.Invoke(item);
         return true;
     }
 

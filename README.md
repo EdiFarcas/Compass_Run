@@ -44,3 +44,7 @@ La reluare se resetează timpii, punctele, marcajele hărții, resursele, apa, v
 - **Tools → Compass Run → Build macOS Integration Check**: generează un build de dezvoltare în `Compass_Run_Unity/Backups/BuildValidation-Dec07`. Raport: `/tmp/compass-build-check.txt`.
 
 Validarea pe cască fizică rămâne distinctă de testarea cu simulatorul pe calculator.
+
+## Scenariul și jurnalul reacțiilor
+
+Scena include coordonarea vremii între CP1 și CP2 și câte un CSV local pentru fiecare încercare. Detalii, parametri și integrarea mecanicilor viitoare: [SCENARIO_JOURNAL.md](Compass_Run_Unity/SCENARIO_JOURNAL.md).

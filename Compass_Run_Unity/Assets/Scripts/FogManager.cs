@@ -4,6 +4,10 @@ using CompassRun.Checkpoints;
 
 public class FogManager : MonoBehaviour
 {
+    public bool ScenarioControlled { get; set; }
+    public bool IsFogActive { get; private set; }
+    public event System.Action FogStarted;
+    public event System.Action FogEnded;
     [Header("Referinte din Scena (se gasesc automat)")]
     public Transform cp1;
     public Transform cp2;
@@ -62,7 +66,7 @@ public class FogManager : MonoBehaviour
         if (jucator == null || hazardFinalizat) return;
 
         // 1. Verifica daca a ajuns la CP1 si apoi a plecat mai departe
-        if (cp1 != null && !ceataPornita)
+        if (!ScenarioControlled && cp1 != null && !ceataPornita)
         {
             float distCP1 = DistantaOrizontala(jucator.position, cp1.position);
 
@@ -78,7 +82,7 @@ public class FogManager : MonoBehaviour
         }
 
         // 2. Verifica daca a ajuns la CP2 ca sa opreasca ceata definitiv
-        if (cp2 != null && ceataPornita)
+        if (!ScenarioControlled && cp2 != null && ceataPornita)
         {
             float distCP2 = DistantaOrizontala(jucator.position, cp2.position);
 
@@ -111,6 +115,7 @@ public class FogManager : MonoBehaviour
     public void ResetHazard()
     {
         StopAllCoroutines();
+        if (IsFogActive) { IsFogActive = false; FogEnded?.Invoke(); }
         cp1Validat = false;
         aAjunsLaCP1 = ceataPornita = hazardFinalizat = false;
         cp1 = cp2 = null;
@@ -145,6 +150,8 @@ public class FogManager : MonoBehaviour
             Debug.Log("[FogManager] SE ASTERNE CEATA!");
             vitezaCurenta = vitezaInstalare;
             densitateTinta = densitateCeataDensa;
+            IsFogActive = true;
+            FogStarted?.Invoke();
         }
     }
 
@@ -154,6 +161,7 @@ public class FogManager : MonoBehaviour
 
         Debug.Log("[FogManager] Ai ajuns la CP2 -> CEATA SE RIDICA DEFINITIV!");
         hazardFinalizat = true;
+        if (IsFogActive) { IsFogActive = false; FogEnded?.Invoke(); }
         StopAllCoroutines();
         vitezaCurenta = vitezaRidicare;
         densitateTinta = densitateNormala;

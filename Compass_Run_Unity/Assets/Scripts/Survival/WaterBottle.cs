@@ -89,6 +89,7 @@ namespace CompassRun.Survival
         private bool hasBeenGrabbed;
         private bool pendingEnablePhysicsAfterRelease;
 
+        public event System.Action<WaterBottle, float> Drank;
         public float MaxVolumeMl => maxVolumeMl;
         public float CurrentVolumeMl => currentVolumeMl;
         public float VolumeNormalized => maxVolumeMl > 0.01f ? Mathf.Clamp01(currentVolumeMl / maxVolumeMl) : 0f;
@@ -329,6 +330,7 @@ namespace CompassRun.Survival
             string litersFormatted = GetRemainingLitersFormatted();
             Debug.Log($"[WaterBottle] Ai băut {Mathf.RoundToInt(consumedMl)} ml — Rămas: {percent}% ({litersFormatted} L)", this);
 
+            Drank?.Invoke(this, consumedMl);
             return true;
         }
 

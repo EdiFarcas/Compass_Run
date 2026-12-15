@@ -30,6 +30,10 @@ namespace CompassRun.Course
         public event Action OnReset;
         public event Action OnStarted;
         public event Action OnFinished;
+        public event Action OnFailed;
+        public event Action OnResetting;
+        public event Action<string, double> OnCheckpointValidated;
+        public event Action<string, string> OnValidationRejected;
 
         TrailGenerator generator;
         SurvivalManager survival;
@@ -148,6 +152,7 @@ namespace CompassRun.Course
             if (lastRejection == key) return;
             lastRejection = key;
             feedback.PlayOneShot(errorSound);
+            OnValidationRejected?.Invoke(key.Split(':')[0], reason);
         }
         public void NotifyHazard(string message)
         {
@@ -163,6 +168,7 @@ namespace CompassRun.Course
             HasError = false;
             Message = CompletedCount < 3 ? "CP" + CompletedCount + " validat. Urmează CP" + (CompletedCount + 1) + "." :
                 "CP3 validat. Mergi la SOSIRE (cercul dublu de pe hartă).";
+            OnCheckpointValidated?.Invoke(checkpoints[CompletedCount - 1].CheckpointId, splits[splits.Count - 1]);
         }
         public bool TryStartSession()
         {
@@ -209,12 +215,14 @@ namespace CompassRun.Course
             HasError = true;
             Message = "Încercare încheiată: ai rămas fără viață.";
             survival.SessionPaused = true;
+            OnFailed?.Invoke();
         }
         void HandleSurvivalReset() { if (!resetting && initialized) ResetSession(); }
         public void ResetSession()
         {
             if (!initialized || resetting) return;
             resetting = true;
+            OnResetting?.Invoke();
             State = CourseState.Preparing; CompletedCount = 0; splits.Clear(); startedAt = stoppedAt = 0;
             lastRejection = null;
             HasError = false;

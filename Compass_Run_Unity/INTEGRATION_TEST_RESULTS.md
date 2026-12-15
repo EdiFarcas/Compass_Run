@@ -1,3 +1,16 @@
+# Scenariu și jurnal — 15 decembrie 2026
+
+Branch: `feature/scenario-session`, pornit din main `ad687c7`.
+
+- 44 verificări Play Mode noi, cu CSV-uri reale: scenariu, reacții legate de pericole, latențe, citare CSV și Unicode, fișiere separate, restart/moarte, eșec I/O și reactivare.
+- 160 verificări existente ale jocului trecute. Intervalele testului meteo includ acum expunerea deliberată la ceață înaintea furtunii.
+- Build macOS: Succeeded, 0 erori, 4 avertismente din shader-ele existente.
+- Datele testelor sunt izolate în cache-ul temporar; nu se amestecă cu jurnalele implicite de joc. Rapoarte și exemplu sintetic: `Backups/ScenarioSession-Dec15/` (local, exclus din Git).
+
+Documentație: `SCENARIO_JOURNAL.md`. Pe o cască fizică nu s-a făcut o verificare nouă.
+
+---
+
 # Verificare integrare — 7 decembrie 2026
 
 ## Rezultat actual

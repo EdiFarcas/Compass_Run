@@ -11427,6 +11427,35 @@ AudioSource:
     m_PreInfinity: 2
     m_PostInfinity: 2
     m_RotationOrder: 4
+--- !u!114 &2000000103
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2000000100}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: afd4d9c6d10743f48dd13c5f40b3ef45, type: 3}
+  m_Name:
+  m_EditorClassIdentifier: Assembly-CSharp::CompassRun.Scenario.ReactionJournal
+  positionSampleSeconds: 1
+  movementDwellSeconds: 0.5
+  lookTurnDegrees: 40
+--- !u!114 &2000000104
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2000000100}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: aa5aad536d58418681716208e756d5d5, type: 3}
+  m_Name:
+  m_EditorClassIdentifier: Assembly-CSharp::CompassRun.Scenario.ScenarioCoordinator
+  scenarioId: visibility-storm-v1
+  minimumFogLeadSeconds: 3
 --- !u!1660057539 &9223372036854775807
 SceneRoots:
   m_ObjectHideFlags: 0
@@ -11805,6 +11834,8 @@ GameObject:
   m_Component:
   - component: {fileID: 2000000101}
   - component: {fileID: 2000000102}
+  - component: {fileID: 2000000103}
+  - component: {fileID: 2000000104}
   m_Layer: 0
   m_Name: Course Session
   m_TagString: Untagged

@@ -5,6 +5,11 @@ using CompassRun.Course;
 
 public class StormManager : MonoBehaviour
 {
+    public bool ScenarioControlled { get; set; }
+    public event System.Action StormStarted;
+    public event System.Action StormEnded;
+    public event System.Action ExposureWarning;
+    public void StopAtShelter() { if (furtunaActiva || !hazardFinalizat) OpresteFurtunaDefinitiv(); }
     [Header("Referinte din Scena (se gasesc automat)")]
     public Transform cp1;
     public Transform cp2;
@@ -116,7 +121,7 @@ public class StormManager : MonoBehaviour
         if (jucator == null) return;
 
         // 1. Porneste furtuna in a doua jumatate a segmentului CP1 -> CP2
-        if (cp1Validat && !furtunaActiva)
+        if (!ScenarioControlled && cp1Validat && !furtunaActiva)
         {
             float distTotala = DistantaOrizontala(cp1.position, cp2.position);
             Vector3 segment = cp2.position - cp1.position; segment.y = 0;
@@ -140,7 +145,7 @@ public class StormManager : MonoBehaviour
 
             // Verifica daca jucatorul a ajuns la adapostul de la CP2
             float distCP2 = DistantaOrizontala(jucator.position, cp2.position);
-            if (distCP2 <= distantaAdapostCP2)
+            if (!ScenarioControlled && distCP2 <= distantaAdapostCP2)
             {
                 OpresteFurtunaDefinitiv();
                 return;
@@ -189,6 +194,7 @@ public class StormManager : MonoBehaviour
             RenderSettings.skybox = skyboxFurtuna;
 
         rutinaFulgere = StartCoroutine(CicluFulgereSiTunete());
+        StormStarted?.Invoke();
     }
 
     void VerificaPericolTrasnet()
@@ -211,6 +217,7 @@ public class StormManager : MonoBehaviour
             if (timerExpunere >= timpPanaLaAvertisment && !avertismentAfisat)
             {
                 avertismentAfisat = true;
+                ExposureWarning?.Invoke();
                 if (course) course.NotifyHazard("Risc de trăsnet: părăsește creasta sau copacul izolat. Caută adăpostul de la CP2.");
                 Debug.LogWarning("[StormManager] PERICOL DE TRASNET! Indeparteaza-te de zona inalta/copacul izolat si adaposteste-te la CP2!");
 
@@ -235,6 +242,7 @@ public class StormManager : MonoBehaviour
 
     void OpresteFurtunaDefinitiv()
     {
+        bool wasActive = furtunaActiva;
         furtunaActiva = false;
         hazardFinalizat = true;
 
@@ -263,6 +271,7 @@ public class StormManager : MonoBehaviour
             RenderSettings.skybox = skyboxOriginal;
 
         if (cycle) cycle.ApplyTimeOfDay();
+        if (wasActive) StormEnded?.Invoke();
         Debug.Log("[StormManager] Furtuna s-a oprit.");
     }
 
