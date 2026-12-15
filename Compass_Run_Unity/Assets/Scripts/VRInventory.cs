@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using CompassRun.Hands;
 using CompassRun.Inventory;
 using TMPro;
 using Unity.XR.CoreUtils;
@@ -411,11 +412,26 @@ public class VRInventory : MonoBehaviour
             return false;
 
         XRGrabInteractable item = entry.item;
+        XRHandHoldPose holdPose = item.GetComponent<XRHandHoldPose>();
+        if (holdPose != null)
+            holdPose.PrepareForInteractor(freeHand);
+
         Transform attachTarget = freeHand.GetAttachTransform(item) != null
             ? freeHand.GetAttachTransform(item)
             : freeHand.transform;
 
-        item.transform.SetPositionAndRotation(attachTarget.position, attachTarget.rotation);
+        Transform itemAttach = item.attachTransform;
+        if (itemAttach != null && itemAttach != item.transform)
+        {
+            // Pre-align the item's attachTransform with the hand attach so StartManualInteraction snaps with zero jump
+            Quaternion targetRot = attachTarget.rotation * Quaternion.Inverse(itemAttach.localRotation);
+            Vector3 targetPos = attachTarget.position - targetRot * Vector3.Scale(itemAttach.localPosition, item.transform.lossyScale);
+            item.transform.SetPositionAndRotation(targetPos, targetRot);
+        }
+        else
+        {
+            item.transform.SetPositionAndRotation(attachTarget.position, attachTarget.rotation);
+        }
         ZeroRigidbodyVelocity(item);
         item.gameObject.SetActive(true);
 
