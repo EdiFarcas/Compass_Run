@@ -2,7 +2,7 @@
 
 Branch: `feature/scenario-session`, pornit din main `ad687c7`.
 
-- 44 verificări Play Mode noi, cu CSV-uri reale: scenariu, reacții legate de pericole, latențe, citare CSV și Unicode, fișiere separate, restart/moarte, eșec I/O și reactivare.
+- 49 verificări Play Mode ale scenariului, inclusiv pragul real pe potecă, revenirea înainte de pornire și resetarea pragului; cu CSV-uri reale: scenariu, reacții legate de pericole, latențe, citare CSV și Unicode, fișiere separate, restart/moarte, eșec I/O și reactivare.
 - 160 verificări existente ale jocului trecute. Intervalele testului meteo includ acum expunerea deliberată la ceață înaintea furtunii.
 - Build macOS: Succeeded, 0 erori, 4 avertismente din shader-ele existente.
 - Datele testelor sunt izolate în cache-ul temporar; nu se amestecă cu jurnalele implicite de joc. Rapoarte și exemplu sintetic: `Backups/ScenarioSession-Dec15/` (local, exclus din Git).

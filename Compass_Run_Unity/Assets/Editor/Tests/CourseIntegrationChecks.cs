@@ -210,7 +210,7 @@ public static class CourseIntegrationChecks
                 }
                 var cycle=UnityEngine.Object.FindAnyObjectByType<DayNightCycle>();cycle.advanceTime=false;cycle.timeOfDay=12;cycle.ApplyTimeOfDay();
                 session.TryStartSession();cps=UnityEngine.Object.FindObjectsByType<CheckpointObjective>().OrderBy(c=>c.CheckpointId).ToArray();Select(0);
-                Move(Vector3.Lerp(cps[0].transform.position,cps[1].transform.position,.6f));
+                Move(UnityEngine.Object.FindAnyObjectByType<CompassRun.Scenario.ScenarioCoordinator>().PositionOnLeg(.6f));
                 waitUntil=EditorApplication.timeSinceStartup+5.5;stage=6;return;
             }
             if(stage==6)
@@ -239,7 +239,7 @@ public static class CourseIntegrationChecks
             }
             if(stage==81)
             {
-                Check(session.TryStartSession(),"weather replay starts at cabin: "+Camera.main.transform.position+" start="+session.StartPosition);Select(0);Check(cps[0].IsCompleted,"weather replay validates CP1");Move(Vector3.Lerp(cps[0].transform.position,cps[1].transform.position,.6f));
+                Check(session.TryStartSession(),"weather replay starts at cabin: "+Camera.main.transform.position+" start="+session.StartPosition);Select(0);Check(cps[0].IsCompleted,"weather replay validates CP1");Move(UnityEngine.Object.FindAnyObjectByType<CompassRun.Scenario.ScenarioCoordinator>().PositionOnLeg(.6f));
                 waitUntil=EditorApplication.timeSinceStartup+5.5;stage=9;return;
             }
             if(stage==9)

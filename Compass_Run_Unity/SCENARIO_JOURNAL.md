@@ -8,7 +8,7 @@ Implementare pe `feature/scenario-session`, pornită din `main` (`ad687c7`). Sce
 2. Startul explicit deschide un jurnal nou și obiectivul CP1.
 3. După validarea CP1 și îndepărtarea de el se programează ceața.
 4. Evenimentul `hazard_started/fog` apare când începe efectul, după întârzierea configurată.
-5. Furtuna începe după pragul de progres spre CP2 și după timpul minim de expunere la ceață.
+5. La 45% din poteca CP1–CP2 se armează furtuna (prag modificabil). Aceasta pornește după timpul minim de expunere la ceață și rămâne programată chiar dacă jucătorul se întoarce puțin.
 6. Apropierea de CP2 încheie vremea și este înregistrată ca `shelter_reached`. Validarea CP2 continuă scenariul spre CP3; după CP3 urmează sosirea.
 7. Sosirea închide încercarea ca `completed`. Moartea o închide ca `failed`; restartul în timpul cursei ca `reset`.
 
@@ -27,7 +27,7 @@ Nu este adăugată aici mecanica bușteanului sau animația de împiedicare. API
 - **Movement Dwell Seconds**: durata minimă pentru confirmarea pornirii/opririi mișcării, implicit 0,5 secunde.
 - **Look Turn Degrees**: întoarcerea orizontală înregistrată în timpul unui pericol, implicit 40°.
 
-Pe **Manager_Ceata**, `distantaPlecareCP1` și `intarzierePornireSecunde` controlează depărtarea și întârzierea efectului. Pe **Manager_Furtuna**, `procentTraseuPornire` controlează progresul CP1–CP2, iar `distantaAdapostCP2` raza adăpostului. Progresul furtunii folosește proiecția pe segmentul CP1–CP2.
+Pe **Manager_Ceata**, `distantaPlecareCP1` și `intarzierePornireSecunde` controlează depărtarea și întârzierea efectului. Pe **Manager_Furtuna**, `procentTraseuPornire` controlează progresul CP1–CP2, iar `distantaAdapostCP2` raza adăpostului. Progresul furtunii urmărește lungimea în plan orizontal a potecii principale generate, între pozițiile reale ale CP1 și CP2. Pragul este memorat la prima traversare: întoarcerea temporară spre CP1 nu anulează furtuna programată.
 
 Coordonatorul preia declanșarea vremii cât timp este activ. Dezactivarea lui restabilește comportamentul autonom existent al managerelor.
 
@@ -95,6 +95,12 @@ Testele folosesc directoare separate din cache-ul temporar al aplicației. Nu am
 
 ## Rezultatul verificării acestei implementări
 
-La 15 decembrie 2026: **44 verificări noi + 160 verificări de regresie trecute**, fără eșecuri. Build macOS de dezvoltare reușit, cu 0 erori și 4 avertismente din shader-ele existente. Verificarea pe cască fizică rămâne separată.
+La 15 decembrie 2026: **49 verificări ale scenariului + 160 verificări de regresie trecute**, fără eșecuri. Build-ul macOS inițial al implementării a reușit, cu 0 erori și 4 avertismente din shader-ele existente. Verificarea pe cască fizică rămâne separată.
 
 Un CSV generat de testul automat și rapoartele sunt păstrate local în `Backups/ScenarioSession-Dec15/`; sunt date sintetice de verificare, excluse din Git.
+
+## Verificarea pragului furtunii
+
+Validează CP1 cu inelul, apoi urmează poteca spre CP2. Furtuna se armează la pragul `procentTraseuPornire` (implicit 0,45) și pornește după expunerea minimă la ceață. Ajungerea în adăpostul CP2 încheie efectele.
+
+În Play Mode, selectarea obiectului **Course Session** afișează în Scene un cerc portocaliu în dreptul pragului de furtună (Gizmos activate). API-ul `ScenarioCoordinator.StormTriggerPosition` indică aceeași poziție; `StormTriggerReached` arată dacă pragul a fost traversat, iar `SegmentProgress` progresul pe potecă. În jurnal apare `hazard_scheduled/storm` la traversare, urmat de `hazard_started/storm` când pornește efectul.

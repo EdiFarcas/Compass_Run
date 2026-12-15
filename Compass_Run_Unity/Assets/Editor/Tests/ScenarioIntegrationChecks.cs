@@ -99,10 +99,16 @@ public static class ScenarioIntegrationChecks
                 Move(course.StartPosition); Check(course.TryStartSession(), "start creates scenario attempt");
                 Check(journal.IsRecording && File.Exists(journal.CurrentPath) && scenario.Phase == ScenarioPhase.ToCP1, "attempt begins in ToCP1 and writes CSV immediately");
                 Check(Count("attempt_started", scenario.scenarioId) == 1, "exactly one start event");
+                Move(scenario.PositionOnLeg(.6f)); Wait(.2, 10); return;
+            }
+            if (stage == 10)
+            {
+                Check(!storm.IsStormActive && !scenario.StormTriggerReached, "crossing trigger before CP1 validation does not start storm");
+                Move(course.StartPosition);
                 Check(!checkpoints[1].CanValidate(), "wrong checkpoint rejected"); checkpoints[1].CanValidate();
                 Check(Count("validation_rejected", "CP2") == 1, "physics polling does not duplicate wrong-checkpoint events");
                 Select(0); Check(scenario.Phase == ScenarioPhase.LeavingCP1 && Count("checkpoint_validated", "CP1") == 1, "real socket validation advances and logs CP1");
-                Move(Vector3.Lerp(checkpoints[0].transform.position, checkpoints[1].transform.position, .6f));
+                Move(scenario.PositionOnLeg(.6f));
                 Wait(.25, 1); return;
             }
             if (stage == 1)
@@ -110,19 +116,26 @@ public static class ScenarioIntegrationChecks
                 if (!fog.IsFogActive) return;
                 Check(Count("hazard_started", "fog") == 1 && !storm.IsStormActive, "fog onset is logged once before storm");
                 Check(scenario.Phase == ScenarioPhase.ReducedVisibility, "scenario enters reduced visibility phase");
+                Check(scenario.StormTriggerReached && Mathf.Abs(scenario.SegmentProgress - .6f) < .03f, "crossing real trail threshold arms storm");
                 var inventory = UnityEngine.Object.FindAnyObjectByType<VRInventory>();
                 var whistle = UnityEngine.Object.FindObjectsByType<XRGrabInteractable>().First(g => g.name == "Fluier");
                 inventory.rightHandInteractor.StartManualInteraction((IXRSelectInteractable)whistle);
                 ((IXRActivateInteractable)whistle).OnActivated(new ActivateEventArgs { interactableObject = whistle });
                 Check(Count("first_response", "fog") == 1 && Count("item_activated", "Fluier") == 1, "grab and activation produce one first response per hazard");
-                var water = UnityEngine.Object.FindAnyObjectByType<WaterBottle>(); inventory.leftHandInteractor.StartManualInteraction((IXRSelectInteractable)water.GetComponent<XRGrabInteractable>());
+                var water = UnityEngine.Object.FindAnyObjectByType<WaterBottle>();
+                // Isolate trigger activation from automatic mouth sipping/cooldown during repositioning.
+                var waterConfig = new SerializedObject(water); waterConfig.FindProperty("mouthDrinkDistance").floatValue = 0; waterConfig.ApplyModifiedPropertiesWithoutUndo();
+                inventory.leftHandInteractor.StartManualInteraction((IXRSelectInteractable)water.GetComponent<XRGrabInteractable>());
                 scenario.ReportDecision("choose,left", "trail,\"left\"", "linie 1\nlinie 2 — hartă");
+                Move(scenario.PositionOnLeg(.2f));
                 Wait(.9, 2); return;
             }
             if (stage == 2)
             {
                 if (!storm.IsStormActive) return;
                 Check(scenario.Phase == ScenarioPhase.StormToShelter && Count("hazard_started", "storm") == 1, "progress triggers one storm and shelter objective");
+                Check(scenario.SegmentProgress < storm.procentTraseuPornire && scenario.StormTriggerReached, "backtracking during fog delay does not cancel storm activation");
+                Check(Count("hazard_scheduled", "storm") == 1, "storm threshold is scheduled only once");
                 var fogStart = events.Single(e => e.EventType == "hazard_started" && e.Subject == "fog");
                 var stormStart = events.Single(e => e.EventType == "hazard_started" && e.Subject == "storm");
                 Check(stormStart.ElapsedSeconds - fogStart.ElapsedSeconds >= scenario.minimumFogLeadSeconds - .05, "fog lead time is preserved before storm");
@@ -164,6 +177,7 @@ public static class ScenarioIntegrationChecks
                 using (File.Open(firstPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) { }
                 Check(true, "completed CSV is flushed and its handle is closed");
                 beforeReset = events.Count; course.ResetSession();
+                Check(!scenario.StormTriggerReached && scenario.SegmentProgress == 0, "restart clears storm trigger latch");
                 Check(events.Count == beforeReset && !journal.IsRecording && scenario.Phase == ScenarioPhase.Preparing, "reset after completion writes no synthetic player actions");
                 Wait(.3, 4); return;
             }
