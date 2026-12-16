@@ -26,11 +26,28 @@ The scene's capsule defaults match the configured 1.65 m eye offset, with a
 0.30 m radius, 0.03 m skin, 0.25 m step and 45 degree slope limit. At runtime,
 XRI updates capsule height and center from the actual tracked camera height.
 
+## Grab and activation in the desktop simulator
+
+The simulator's grip/trigger actions now feed the matching interactor button
+readers directly. Body mode uses the right hand; T/Y still choose the left/right
+controller. This avoids depending on a simulated controller button state that
+can stop propagating to the interactor after editor input restoration.
+Original XR readers remain the fallback outside those modes, and manual input
+used by integration checks remains available. Reader bypasses are detached on
+disable and reconnected when Unity restores serialized readers.
+
+G holds a target detected by the controller's near caster or ray; releasing G
+drops it. F2 stores a held item, F1 equips the selected stored item, and F3 cycles
+occupied slots. Press/release G also drops an inventory-equipped item. Mouse left
+click activates the selected hand's object, including in body mode.
+
 ## Validation — 2026-12-16
 
 Run checks outside Play mode with a saved scene:
 
+- Tools > Compass Run > Run Simulator Keyboard Controls Checks: **24 passed**.
 - Tools > Compass Run > Run Grounded Movement Checks: **20 passed**.
+- Tools > Compass Run > Run Course Integration Checks: **160 passed**.
 - Tools > Compass Run > Run Scenario Journal Checks: **49 passed**.
 - Tools > Compass Run > Run Physical Socket Checks: **8 passed**.
 
@@ -41,6 +58,12 @@ course reset onto the generated terrain, and replacement of the serialized input
 reader during play. The 20 movement checks also passed on two consecutive Play
 sessions without reopening the scene (40 assertions total). Temporary floor/wall objects exist only
 inside the test Play session. Reports are written to `/tmp/compass-*-checks.txt`.
+
+Keyboard checks inject G, U, T/Y, F1/F2/F3 and mouse left button through the
+simulator's real input actions. They verify physical grabs and releases with both
+hands, storing and equipping, cycling occupied slots, equipped-item release,
+whistle audio and spray particles. They do not force interactor selection or use
+manual button-reader states. Report: `/tmp/compass-simulator-controls-checks.txt`.
 
 ## Manual check
 

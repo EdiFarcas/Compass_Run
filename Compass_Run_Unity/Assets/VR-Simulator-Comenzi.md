@@ -12,6 +12,8 @@ Scena: Assets/Scenes/SimulareVR.unity. Play, apoi click în Game.
 - Click dreapta permite rotirea capului. Deplasarea libera a castii este blocata pentru a respecta coliziunile.
 - Ține G pentru apucare; eliberează G pentru a da drumul. După F1, ține și eliberează G ca să lași jos obiectul echipat.
 - Click stânga: trigger.
+- In modul corp (U), G si click stanga controleaza mana dreapta. Dupa T/Y controleaza mana selectata.
+- Pentru grab, apropie controlerul de obiect sau indreapta raza lui spre obiect pana este evidentiat.
 - Tab: schimbă dispozitivul selectat.
 - U: revine direct la controlul corpului, pentru mers cu WASD.
 - Backslash: blochează/deblochează cursorul.

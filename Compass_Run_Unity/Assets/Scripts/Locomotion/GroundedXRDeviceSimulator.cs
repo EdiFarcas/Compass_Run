@@ -1,6 +1,8 @@
 using UnityEngine;
+using UnityEngine.InputSystem;
 using UnityEngine.XR.Interaction.Toolkit.Inputs.Readers;
 using UnityEngine.XR.Interaction.Toolkit.Inputs.Simulation;
+using UnityEngine.XR.Interaction.Toolkit.Interactors;
 using UnityEngine.XR.Interaction.Toolkit.Locomotion.Movement;
 
 namespace CompassRun.Locomotion
@@ -15,6 +17,8 @@ namespace CompassRun.Locomotion
         XRInputValueReader<Vector2> moveInput;
         IXRInputValueReader<Vector2> previousBypass;
         ContinuousMoveProvider moveProvider;
+        NearFarInteractor rightHand, leftHand;
+        DesktopButtonInput desktopGrip, desktopTrigger, leftGrip, leftTrigger;
 
         protected override void Start()
         {
@@ -45,6 +49,34 @@ namespace CompassRun.Locomotion
                 previousBypass = moveInput.bypass;
                 moveInput.bypass = this;
             }
+            if (rightHand == null || leftHand == null)
+            {
+                var origin = moveProvider.GetComponentInParent<Unity.XR.CoreUtils.XROrigin>();
+                if (origin != null)
+                    foreach (var hand in origin.GetComponentsInChildren<NearFarInteractor>(true))
+                    {
+                        if (hand.handedness == InteractorHandedness.Right) rightHand = hand;
+                        else if (hand.handedness == InteractorHandedness.Left) leftHand = hand;
+                    }
+            }
+            if (rightHand != null)
+            {
+                ConnectButton(ref desktopGrip, rightHand.selectInput, gripAction != null ? gripAction.action : null, false);
+                ConnectButton(ref desktopTrigger, rightHand.activateInput, triggerAction != null ? triggerAction.action : null, false);
+            }
+            if (leftHand != null)
+            {
+                ConnectButton(ref leftGrip, leftHand.selectInput, gripAction != null ? gripAction.action : null, true);
+                ConnectButton(ref leftTrigger, leftHand.activateInput, triggerAction != null ? triggerAction.action : null, true);
+            }
+        }
+
+        void ConnectButton(ref DesktopButtonInput bridge, XRInputButtonReader reader, InputAction action, bool left)
+        {
+            if (bridge != null && ReferenceEquals(bridge.Reader, reader) && ReferenceEquals(reader.bypass, bridge))
+                return;
+            bridge?.Disconnect();
+            bridge = new DesktopButtonInput(this, reader, action, left);
         }
 
         protected override void ProcessPoseInput()
@@ -85,9 +117,7 @@ namespace CompassRun.Locomotion
             // original thumbstick input without replacing its serialized bindings.
             Vector2 value = previousBypass != null ? previousBypass.ReadValue() :
                 moveInput != null ? moveInput.ReadValue() : Vector2.zero;
-            bool walkingMode = manipulatingFPS ||
-                (HeadSelected && !manipulatingLeftDevice && !manipulatingRightDevice);
-            if (isActiveAndEnabled && walkingMode && Time.time > 1f)
+            if (isActiveAndEnabled && BodyControlMode && Time.time > 1f)
             {
                 value += new Vector2(
                     keyboardXTranslateAction != null ? keyboardXTranslateAction.action.ReadValue<float>() : 0f,
@@ -97,6 +127,43 @@ namespace CompassRun.Locomotion
         }
 
         bool HeadSelected => manipulateHeadAction != null && manipulateHeadAction.action.IsPressed();
+        bool BodyControlMode => manipulatingFPS ||
+            (HeadSelected && !manipulatingLeftDevice && !manipulatingRightDevice);
+
+        /// <summary>
+        /// Send simulator grip and trigger to the selected hand, or the right hand
+        /// in body mode. Preserve original XR input outside those modes and manual
+        /// button input used by integration tests.
+        /// </summary>
+        sealed class DesktopButtonInput : IXRInputButtonReader
+        {
+            public XRInputButtonReader Reader { get; }
+            readonly GroundedXRDeviceSimulator owner;
+            readonly InputAction action;
+            readonly IXRInputButtonReader previous;
+            readonly bool left;
+
+            public DesktopButtonInput(GroundedXRDeviceSimulator owner, XRInputButtonReader reader, InputAction action, bool left)
+            {
+                this.owner = owner; Reader = reader; this.action = action; this.left = left;
+                previous = reader.bypass; reader.bypass = this;
+            }
+
+            bool UseDesktop => owner.isActiveAndEnabled && action != null &&
+                (left ? owner.manipulatingLeftController : owner.BodyControlMode || owner.manipulatingRightController) &&
+                Reader.inputSourceMode != XRInputButtonReader.InputSourceMode.ManualValue;
+
+            public bool ReadIsPerformed() => UseDesktop ? action.IsPressed() :
+                previous != null ? previous.ReadIsPerformed() : Reader.ReadIsPerformed();
+            public bool ReadWasPerformedThisFrame() => UseDesktop ? action.WasPressedThisFrame() :
+                previous != null ? previous.ReadWasPerformedThisFrame() : Reader.ReadWasPerformedThisFrame();
+            public bool ReadWasCompletedThisFrame() => UseDesktop ? action.WasReleasedThisFrame() :
+                previous != null ? previous.ReadWasCompletedThisFrame() : Reader.ReadWasCompletedThisFrame();
+            public float ReadValue() => UseDesktop ? action.ReadValue<float>() :
+                previous != null ? previous.ReadValue() : Reader.ReadValue();
+            public bool TryReadValue(out float value) { value = ReadValue(); return value != 0f; }
+            public void Disconnect() { if (ReferenceEquals(Reader.bypass, this)) Reader.bypass = previous; }
+        }
 
         public bool TryReadValue(out Vector2 value)
         {
@@ -115,6 +182,10 @@ namespace CompassRun.Locomotion
         protected override void OnDisable()
         {
             DisconnectLocomotion();
+            desktopGrip?.Disconnect(); desktopTrigger?.Disconnect();
+            leftGrip?.Disconnect(); leftTrigger?.Disconnect();
+            desktopGrip = desktopTrigger = leftGrip = leftTrigger = null;
+            rightHand = leftHand = null;
             moveProvider = null;
             base.OnDisable();
         }
