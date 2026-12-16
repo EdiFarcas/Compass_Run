@@ -13,6 +13,7 @@ Scena: Assets/Scenes/SimulareVR.unity. Play, apoi click în Game.
 - Ține G pentru apucare; eliberează G pentru a da drumul. După F1, ține și eliberează G ca să lași jos obiectul echipat.
 - Click stânga: trigger.
 - Tab: schimbă dispozitivul selectat.
+- U: revine direct la controlul corpului, pentru mers cu WASD.
 - Backslash: blochează/deblochează cursorul.
 - Escape: oprește manipularea dispozitivului.
 

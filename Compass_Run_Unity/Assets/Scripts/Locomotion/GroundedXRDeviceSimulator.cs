@@ -14,6 +14,7 @@ namespace CompassRun.Locomotion
     {
         XRInputValueReader<Vector2> moveInput;
         IXRInputValueReader<Vector2> previousBypass;
+        ContinuousMoveProvider moveProvider;
 
         protected override void Start()
         {
@@ -23,17 +24,27 @@ namespace CompassRun.Locomotion
 
         void ConnectLocomotion()
         {
-            if (moveInput != null)
+            if (moveProvider == null)
+            {
+                var origin = FindAnyObjectByType<Unity.XR.CoreUtils.XROrigin>();
+                moveProvider = origin != null ? origin.GetComponentInChildren<ContinuousMoveProvider>(true) : null;
+            }
+            if (moveProvider == null)
                 return;
 
-            var origin = FindAnyObjectByType<Unity.XR.CoreUtils.XROrigin>();
-            var provider = origin != null ? origin.GetComponentInChildren<ContinuousMoveProvider>(true) : null;
-            if (provider == null)
-                return;
-
-            moveInput = provider.leftHandMoveInput;
-            previousBypass = moveInput.bypass;
-            moveInput.bypass = this;
+            // Fast Enter Play Mode can restore serialized readers while leaving
+            // this nonserialized cache alive. Rebind the live reader, not its old copy.
+            var liveInput = moveProvider.leftHandMoveInput;
+            if (!ReferenceEquals(moveInput, liveInput))
+            {
+                DisconnectLocomotion();
+                moveInput = liveInput;
+            }
+            if (!ReferenceEquals(moveInput.bypass, this))
+            {
+                previousBypass = moveInput.bypass;
+                moveInput.bypass = this;
+            }
         }
 
         protected override void ProcessPoseInput()
@@ -93,12 +104,18 @@ namespace CompassRun.Locomotion
             return value != Vector2.zero;
         }
 
-        protected override void OnDisable()
+        void DisconnectLocomotion()
         {
             if (moveInput != null && ReferenceEquals(moveInput.bypass, this))
                 moveInput.bypass = previousBypass;
             moveInput = null;
             previousBypass = null;
+        }
+
+        protected override void OnDisable()
+        {
+            DisconnectLocomotion();
+            moveProvider = null;
             base.OnDisable();
         }
     }

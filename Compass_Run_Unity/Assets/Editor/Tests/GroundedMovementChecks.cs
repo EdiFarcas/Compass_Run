@@ -10,6 +10,7 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.LowLevel;
 using UnityEngine.XR.Interaction.Toolkit.Inputs.Simulation;
+using UnityEngine.XR.Interaction.Toolkit.Inputs.Readers;
 using UnityEngine.XR.Interaction.Toolkit.Locomotion.Movement;
 
 public static class GroundedMovementChecks
@@ -27,6 +28,7 @@ public static class GroundedMovementChecks
     static double next, deadline;
     static Key[] held = Array.Empty<Key>();
     static bool headLook;
+    static bool previousRunInBackground;
 
     [MenuItem("Tools/Compass Run/Run Grounded Movement Checks")]
     public static void Run()
@@ -50,13 +52,18 @@ public static class GroundedMovementChecks
     {
         if (state == PlayModeStateChange.EnteredPlayMode && SessionState.GetBool(ActiveKey, false))
         {
+            previousRunInBackground = Application.runInBackground;
+            Application.runInBackground = true;
             stage = 0; next = 0; deadline = EditorApplication.timeSinceStartup + 45;
             report.Clear(); held = Array.Empty<Key>(); headLook = false;
             EditorApplication.update -= Tick;
             EditorApplication.update += Tick;
         }
-        if (state == PlayModeStateChange.ExitingPlayMode)
+        if (state == PlayModeStateChange.ExitingPlayMode && SessionState.GetBool(ActiveKey, false))
+        {
+            Application.runInBackground = previousRunInBackground;
             EditorApplication.update -= Tick;
+        }
     }
 
     static void Check(bool success, string description)
@@ -85,6 +92,7 @@ public static class GroundedMovementChecks
         if (error != null) { report.Add("FAIL stage " + stage + ": " + error); Debug.LogException(error); }
         else Debug.Log("GROUNDED MOVEMENT CHECKS PASSED (" + report.Count + ")");
         File.WriteAllLines(ReportPath, report);
+        Application.runInBackground = previousRunInBackground;
         SessionState.SetBool(ActiveKey, false);
         EditorApplication.update -= Tick;
         EditorApplication.isPlaying = false;
@@ -210,6 +218,23 @@ public static class GroundedMovementChecks
                 case 14:
                     Check(Vector3.Distance(headPose, origin.Camera.transform.localPosition) < .02f,
                         "right-mouse head mode plus E cannot fly");
+                    headLook = false;
+                    Place(new Vector3(2000, .1f, 2000));
+                    // Reproduce fast Play Mode restoring a new serialized reader
+                    // while the simulator still has its previous nonserialized cache.
+                    provider.leftHandMoveInput = new XRInputValueReader<Vector2>
+                    { inputSourceMode = XRInputValueReader.InputSourceMode.ManualValue };
+                    Wait(.3);
+                    break;
+                case 15:
+                    Check(ReferenceEquals(provider.leftHandMoveInput.bypass, simulator),
+                        "restored input reader reconnects to simulator automatically");
+                    stoppedPosition = origin.transform.position;
+                    Wait(.8, Key.S);
+                    break;
+                case 16:
+                    Check(Vector3.Distance(stoppedPosition, origin.transform.position) > .5f,
+                        "real WASD still moves after serialized input reader replacement");
                     Finish();
                     break;
             }
