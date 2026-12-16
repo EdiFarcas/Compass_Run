@@ -162,6 +162,7 @@ namespace CompassRun.Survival
         private float baseSimKeyboardXSpeed = 0.2f;
         private float baseSimKeyboardZSpeed = 0.2f;
         private bool hasCapturedBaseSimSpeed;
+        private float externalSpeedMultiplier = 1f;
 
         private Vector2 lastPlayerXZ;
         private bool hasInitializedLastXZ;
@@ -198,6 +199,7 @@ namespace CompassRun.Survival
         public bool IsSprinting => isSprinting;
         public bool IsCritical => isCritical;
         public bool IsDead => isDead;
+        public float ExternalSpeedMultiplier => externalSpeedMultiplier;
         // Course preparation/results pause resource consumption, without disabling the HUD.
         public bool SessionPaused { get; set; }
         public bool EnableDebugKeys
@@ -280,12 +282,18 @@ namespace CompassRun.Survival
             if (enableDebugKeys)
                 HandleDebugInput();
 
-            if (isDead || SessionPaused)
+            if (isDead)
                 return;
 
             float dt = Time.deltaTime;
             if (dt <= 0f)
                 return;
+
+            if (SessionPaused)
+            {
+                ApplyMovementSpeedBoost(false, dt);
+                return;
+            }
 
             UpdateHungerAndStarvation(dt);
             UpdateThirstAndDehydration(dt);
@@ -359,6 +367,7 @@ namespace CompassRun.Survival
             isSprinting = false;
             isCritical = currentHealth == 1;
             isDead = false;
+            externalSpeedMultiplier = 1f;
             hasInitializedLastXZ = false;
 
             ReenableLocomotion();
@@ -512,26 +521,65 @@ namespace CompassRun.Survival
 
         private void ApplyMovementSpeedBoost(bool sprintActive, float dt)
         {
+            bool effectiveSprint = sprintActive && externalSpeedMultiplier >= 0.99f;
+            float speedScale = (effectiveSprint ? sprintSpeedMultiplier : 1f) * externalSpeedMultiplier;
+
             // 1. VR Locomotion (DynamicMoveProvider / ContinuousMoveProvider)
             if (moveProvider != null && moveProvider.enabled && hasCapturedBaseSpeed)
             {
-                float targetMoveSpeed = sprintActive ? baseMoveSpeed * sprintSpeedMultiplier : baseMoveSpeed;
-                moveProvider.moveSpeed = Mathf.MoveTowards(moveProvider.moveSpeed, targetMoveSpeed, baseMoveSpeed * 8f * dt);
+                float targetMoveSpeed = baseMoveSpeed * speedScale;
+                moveProvider.moveSpeed = Mathf.MoveTowards(moveProvider.moveSpeed, targetMoveSpeed, baseMoveSpeed * 12f * dt);
             }
 
             // 2. XR Device Simulator (deplasare WASD pe PC în modul HMD / FPS)
 #pragma warning disable CS0618
             if (xrDeviceSimulator != null && xrDeviceSimulator.enabled && hasCapturedBaseSimSpeed)
             {
-                float targetX = sprintActive ? baseSimKeyboardXSpeed * sprintSpeedMultiplier : baseSimKeyboardXSpeed;
-                float targetZ = sprintActive ? baseSimKeyboardZSpeed * sprintSpeedMultiplier : baseSimKeyboardZSpeed;
+                float targetX = baseSimKeyboardXSpeed * speedScale;
+                float targetZ = baseSimKeyboardZSpeed * speedScale;
 
                 xrDeviceSimulator.keyboardXTranslateSpeed = Mathf.MoveTowards(
-                    xrDeviceSimulator.keyboardXTranslateSpeed, targetX, baseSimKeyboardXSpeed * 12f * dt);
+                    xrDeviceSimulator.keyboardXTranslateSpeed, targetX, baseSimKeyboardXSpeed * 16f * dt);
                 xrDeviceSimulator.keyboardZTranslateSpeed = Mathf.MoveTowards(
-                    xrDeviceSimulator.keyboardZTranslateSpeed, targetZ, baseSimKeyboardZSpeed * 12f * dt);
+                    xrDeviceSimulator.keyboardZTranslateSpeed, targetZ, baseSimKeyboardZSpeed * 16f * dt);
             }
 #pragma warning restore CS0618
+        }
+
+        /// <summary>
+        /// Aplică un multiplicator extern de viteză (ex. încetinire temporară la împiedicare)
+        /// compatibil atât cu VR Locomotion, cât și cu XR Device Simulator.
+        /// </summary>
+        public void SetExternalSpeedMultiplier(float multiplier, bool instant = false)
+        {
+            ResolveXRReferences();
+            externalSpeedMultiplier = Mathf.Clamp(multiplier, 0.05f, 2f);
+
+            if (isDead)
+                return;
+
+            if (instant)
+            {
+                bool effectiveSprint = isSprinting && externalSpeedMultiplier >= 0.99f;
+                float speedScale = (effectiveSprint ? sprintSpeedMultiplier : 1f) * externalSpeedMultiplier;
+
+                if (moveProvider != null && moveProvider.enabled && hasCapturedBaseSpeed)
+                    moveProvider.moveSpeed = baseMoveSpeed * speedScale;
+
+#pragma warning disable CS0618
+                if (xrDeviceSimulator != null && xrDeviceSimulator.enabled && hasCapturedBaseSimSpeed)
+                {
+                    xrDeviceSimulator.keyboardXTranslateSpeed = baseSimKeyboardXSpeed * speedScale;
+                    xrDeviceSimulator.keyboardZTranslateSpeed = baseSimKeyboardZSpeed * speedScale;
+                }
+#pragma warning restore CS0618
+            }
+        }
+
+        /// <summary>Elimină orice multiplicator extern de viteză și revine la viteza normală.</summary>
+        public void ClearExternalSpeedMultiplier(bool instant = false)
+        {
+            SetExternalSpeedMultiplier(1f, instant);
         }
 
         private bool IsSprintInputActive()

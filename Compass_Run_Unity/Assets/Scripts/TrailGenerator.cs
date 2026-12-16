@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using CompassRun.Obstacles;
 using UnityEngine;
 
 // Tipuri de drum. Main = traseul corect Start->CP1->CP2->CP3->Finish.
@@ -99,6 +100,20 @@ public class TrailGenerator : MonoBehaviour
     public GameObject deadEndBlockerPrefab;
     public GameObject hazardZonePrefab;
 
+    [Header("Obstacol Împiedicare (Buștean)")]
+    public bool spawnStumbleLog = true;
+    [Tooltip("Opțional: prefab-ul bușteanului (dacă lipsește, se folosește automat modelul Bustean din scenă).")]
+    public GameObject stumbleLogPrefab;
+    [Tooltip("Poziția controlată pe primul segment al traseului principal (0.35 = pe potecă, imediat după ieșirea din poiana de start).")]
+    [Range(0.18f, 0.82f)] public float stumbleTrailProgress = 0.35f;
+    [Min(0.8f)] public float stumbleLogLength = 2.2f;
+    [Min(0.15f)] public float stumbleLogDiameter = 0.34f;
+    [Tooltip("Decalaj lateral față de centrul potecii ca să rămână un culoar clar de ocolire pe partea opusă.")]
+    public float stumbleLateralOffset = 0.35f;
+    public AudioClip stumbleSoundClip;
+
+    public StumbleLogObstacle ActiveStumbleLog { get; private set; }
+
     [System.NonSerialized] public List<Trail> trails = new List<Trail>();
     public List<Vector3> keyPoints = new List<Vector3>();
 
@@ -113,6 +128,7 @@ public class TrailGenerator : MonoBehaviour
     [ContextMenu("Generate")]
     public void Generate()
     {
+        ActiveStumbleLog = null;
         // curăț ce s-a generat înainte
         for (int i = transform.childCount - 1; i >= 0; i--) DestroyImmediate(transform.GetChild(i).gameObject);
 
@@ -1085,6 +1101,191 @@ public class TrailGenerator : MonoBehaviour
             Vector3 end = t.pts[t.pts.Count - 1];
             Vector3 dir = (end - t.pts[t.pts.Count - 2]).normalized;
             Spawn(t.kind == TrailKind.DeadEnd ? deadEndBlockerPrefab : hazardZonePrefab, end, dir, t.kind.ToString());
+        }
+
+        SpawnStumbleLog();
+    }
+
+    void SpawnStumbleLog()
+    {
+        if (!spawnStumbleLog) return;
+
+        Trail mainTrail = trails.Find(t => t.kind == TrailKind.Main && t.pts != null && t.pts.Count >= 2);
+        if (mainTrail == null) return;
+
+        if (!SampleTrailAtControlledPoint(mainTrail.pts, out Vector3 localCenter, out Vector3 localForward))
+            return;
+
+        Vector3 worldForward = transform.TransformDirection(localForward);
+        worldForward.y = 0f;
+        if (worldForward.sqrMagnitude < 0.001f) worldForward = Vector3.forward;
+        worldForward.Normalize();
+
+        Vector3 worldRight = Vector3.Cross(Vector3.up, worldForward).normalized;
+        float lateralOffset = Mathf.Clamp(stumbleLateralOffset, -trailWidth * 0.6f, trailWidth * 0.6f);
+        float bypassSign = lateralOffset >= 0f ? -1f : 1f;
+
+        Vector3 worldCenter = transform.TransformPoint(localCenter) + worldRight * lateralOffset;
+        Vector3 upNormal = Vector3.up;
+        Vector3 alignedForward = worldForward;
+        if (terrain)
+        {
+            float terrainY = terrain.transform.position.y;
+            float halfLen = Mathf.Max(0.4f, stumbleLogLength * 0.45f);
+            Vector3 leftPt = worldCenter - worldRight * halfLen;
+            Vector3 rightPt = worldCenter + worldRight * halfLen;
+
+            float centerY = terrain.SampleHeight(worldCenter) + terrainY;
+            float leftY = terrain.SampleHeight(leftPt) + terrainY;
+            float rightY = terrain.SampleHeight(rightPt) + terrainY;
+
+            leftPt.y = leftY;
+            rightPt.y = rightY;
+            worldCenter.y = Mathf.Min(centerY, (leftY + rightY) * 0.5f);
+
+            // Aliniem axa lungă (X) exact între cele două capete pe teren, ca niciun capăt să nu plutească
+            Vector3 rightSlope = (rightPt - leftPt).normalized;
+            Vector3 slopeUp = Vector3.Cross(worldForward, rightSlope);
+            if (slopeUp.sqrMagnitude > 0.001f)
+            {
+                slopeUp.Normalize();
+                if (slopeUp.y < 0f) slopeUp = -slopeUp;
+                upNormal = Vector3.RotateTowards(Vector3.up, slopeUp, 32f * Mathf.Deg2Rad, 0f).normalized;
+                alignedForward = Vector3.Cross(rightSlope, upNormal);
+                if (alignedForward.sqrMagnitude < 0.001f) alignedForward = worldForward;
+                alignedForward.Normalize();
+            }
+        }
+
+        var obstacleRoot = new GameObject("StumbleLog_Obstacle");
+        obstacleRoot.transform.SetParent(transform, false);
+        obstacleRoot.transform.SetPositionAndRotation(worldCenter, Quaternion.LookRotation(alignedForward, upNormal));
+
+        GameObject visualGo = CreateStumbleLogVisual(obstacleRoot.transform);
+        var obstacle = obstacleRoot.AddComponent<StumbleLogObstacle>();
+        obstacle.Configure(stumbleLogLength, stumbleLogDiameter, bypassSign, stumbleSoundClip, visualGo);
+        ActiveStumbleLog = obstacle;
+
+        ClearBushesAroundStumbleLog(worldCenter, obstacle.BypassWorldPosition);
+
+        if (Application.isPlaying)
+        {
+            var stumbleController = PlayerStumbleController.EnsureInstance();
+            if (stumbleController != null && stumbleSoundClip != null)
+                stumbleController.SetDefaultClipIfMissing(stumbleSoundClip);
+        }
+    }
+
+    bool SampleTrailAtControlledPoint(List<Vector3> pts, out Vector3 position, out Vector3 tangent)
+    {
+        position = Vector3.zero;
+        tangent = Vector3.forward;
+        if (pts == null || pts.Count < 2) return false;
+
+        float totalLen = 0f;
+        for (int i = 1; i < pts.Count; i++)
+            totalLen += Vector3.Distance(pts[i - 1], pts[i]);
+
+        if (totalLen < 2f) return false;
+
+        // Plasăm bușteanul într-un punct controlat pe primul segment principal, în afara poienii de start și departe de checkpoint-uri
+        float minDist = Mathf.Min(startClearingRadius + 6f, totalLen * 0.5f);
+        float maxDist = Mathf.Max(minDist, totalLen - 10f);
+        float targetDist = Mathf.Clamp(totalLen * stumbleTrailProgress, minDist, maxDist);
+
+        float accum = 0f;
+        for (int i = 1; i < pts.Count; i++)
+        {
+            float segLen = Vector3.Distance(pts[i - 1], pts[i]);
+            if (accum + segLen >= targetDist || i == pts.Count - 1)
+            {
+                float t = segLen > 0.0001f ? Mathf.Clamp01((targetDist - accum) / segLen) : 0f;
+                position = Vector3.Lerp(pts[i - 1], pts[i], t);
+                Vector3 segDir = pts[i] - pts[i - 1];
+                segDir.y = 0f;
+                tangent = segDir.sqrMagnitude > 0.0001f ? segDir.normalized : Vector3.forward;
+                return true;
+            }
+            accum += segLen;
+        }
+
+        return false;
+    }
+
+    GameObject CreateStumbleLogVisual(Transform parent)
+    {
+        if (stumbleLogPrefab != null)
+        {
+            var inst = Instantiate(stumbleLogPrefab, parent);
+            inst.name = "Bustean_Visual";
+            return inst;
+        }
+
+        // Fallback fără setup manual: clonăm modelul Bustean deja existent în scenă (fără camere/lumini)
+        GameObject sceneTemplate = FindSceneLogTemplate();
+        if (sceneTemplate != null)
+        {
+            var clone = Instantiate(sceneTemplate, parent);
+            clone.name = "Bustean_Visual";
+            clone.SetActive(true);
+            return clone;
+        }
+
+        // Fallback procedural de siguranță
+        var fallback = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+        fallback.name = "Bustean_Visual";
+        fallback.transform.SetParent(parent, false);
+        var renderer = fallback.GetComponent<Renderer>();
+        if (renderer != null)
+        {
+            var shader = Shader.Find("Universal Render Pipeline/Lit");
+            if (shader != null)
+            {
+                var mat = new Material(shader);
+                mat.SetColor("_BaseColor", new Color(0.36f, 0.23f, 0.13f));
+                renderer.sharedMaterial = mat;
+            }
+        }
+        return fallback;
+    }
+
+    GameObject FindSceneLogTemplate()
+    {
+        foreach (var mf in FindObjectsByType<MeshFilter>(FindObjectsInactive.Include))
+        {
+            if (mf == null || mf.transform.IsChildOf(transform)) continue;
+            if (mf.GetComponentInParent<StumbleLogObstacle>() != null) continue;
+
+            Transform candidate = mf.transform;
+            while (candidate != null)
+            {
+                if (candidate.name.Equals("Bustean", System.StringComparison.OrdinalIgnoreCase))
+                    return candidate.gameObject;
+                candidate = candidate.parent;
+            }
+        }
+        return null;
+    }
+
+    void ClearBushesAroundStumbleLog(Vector3 logCenter, Vector3 bypassCenter)
+    {
+        Transform bushHolder = transform.Find("BushHolder");
+        if (bushHolder == null) return;
+
+        const float clearRadiusSq = 3.2f * 3.2f;
+        for (int i = bushHolder.childCount - 1; i >= 0; i--)
+        {
+            Transform bush = bushHolder.GetChild(i);
+            Vector3 p = bush.position;
+            Vector2 pXZ = new Vector2(p.x, p.z);
+            Vector2 logXZ = new Vector2(logCenter.x, logCenter.z);
+            Vector2 bypassXZ = new Vector2(bypassCenter.x, bypassCenter.z);
+
+            if ((pXZ - logXZ).sqrMagnitude <= clearRadiusSq || (pXZ - bypassXZ).sqrMagnitude <= clearRadiusSq)
+            {
+                if (Application.isPlaying) Destroy(bush.gameObject);
+                else DestroyImmediate(bush.gameObject);
+            }
         }
     }
 
