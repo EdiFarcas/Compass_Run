@@ -44,11 +44,11 @@ public class VRInventory : MonoBehaviour
     public XRBaseInteractor leftHandInteractor;
     public TMP_Text inventoryText; // Păstrat pentru compatibilitate; ascuns automat când e activ hotbar-ul stil Roblox
 
-    [Header("Hotbar UI (Stil Roblox + Forest Glassmorphism)")]
-    [Tooltip("Activează bara de inventar cu casete pătrate, iconițe și nume scurte (stil Roblox).")]
+    [Header("Hotbar UI")]
+    [Tooltip("Activează bara de inventar cu casete pătrate.")]
     public bool useRobloxHotbarUI = true;
 
-    [Tooltip("Opțional: referință către InventoryHotbarUI din scenă. Dacă este goală, se creează automat la Start.")]
+    [Tooltip("Referință către InventoryHotbarUI din scenă. Dacă este goală, se creează automat la Start.")]
     public InventoryHotbarUI hotbarUI;
 
     [Range(1, 9)]
@@ -58,7 +58,7 @@ public class VRInventory : MonoBehaviour
     [Tooltip("Afișează linia discretă de taste sub bara de inventar.")]
     public bool showControlHints = true;
 
-    [Tooltip("Permite selectarea directă a sloturilor cu tastele 1-9 (ca în Roblox).")]
+    [Tooltip("Permite selectarea directă a sloturilor cu tastele 1-9.")]
     public bool enableNumberKeyShortcuts = false;
 
     [Tooltip("Suprascrieri opționale de nume scurt, iconiță și culoare pentru obiecte.")]

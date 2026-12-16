@@ -659,7 +659,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::CompassRun.Hands.XRHandAnimator
   handAnimator: {fileID: 6947928905348326358}
   handInteractor: {fileID: 0}
-  defaultHeldGripValue: 0.9
+  defaultHeldGripValue: 0.85
   smoothingSpeed: 16
 --- !u!1 &9007260108656342654
 GameObject:
