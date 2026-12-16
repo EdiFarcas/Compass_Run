@@ -207,6 +207,7 @@ public static class StumbleObstacleChecks
             {
                 SampleHandPeaks();
                 Check(stumble.IsStumbling && stumble.StumbleCount == 1 && log.TriggersThisAttempt == 1, "crossing log triggers stumble once");
+                Check(session.StumbleCount == 1, "physical log crossing records exactly one scored stumble");
                 Check(stumble.LeftHandPivot != null && stumble.RightHandPivot != null, "VR hand visual pivots are attached");
                 Check(stumble.IsHandAnimating || peakHandPosOffset > 0.01f, "stumble starts short hand animation");
                 Check(stumble.StumbleAudioSource != null && stumble.LastPlayedClip != null, "stumble plays fall and wood impact sound");
@@ -332,6 +333,7 @@ public static class StumbleObstacleChecks
                     Check(!stumble.StumbleVignetteVolume.enabled && stumble.StumbleVignetteVolume.weight < 0.001f, "mid-stumble reset clears vignette immediately");
                 Check(stumble.StumbleAudioSource == null || !stumble.StumbleAudioSource.isPlaying, "mid-stumble reset stops audio immediately");
                 Check(log.TriggersThisAttempt == 0 && log.CanTriggerNow, "mid-stumble reset rearms obstacle");
+                Check(session.StumbleCount == 0 && session.PenaltySeconds == 0, "reset clears scored log incidents and time penalties together");
 
                 File.WriteAllLines(ReportPath, Report);
                 Debug.Log("STUMBLE OBSTACLE CHECKS PASSED (" + Report.Count + " checks) -> " + ReportPath);

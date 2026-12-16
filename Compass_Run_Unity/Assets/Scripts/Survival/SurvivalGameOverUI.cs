@@ -1,7 +1,9 @@
+using CompassRun.Course;
 using TMPro;
 using Unity.XR.CoreUtils;
 using UnityEngine;
 using UnityEngine.EventSystems;
+using UnityEngine.InputSystem;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 using UnityEngine.XR.Interaction.Toolkit.UI;
@@ -23,6 +25,7 @@ namespace CompassRun.Survival
         [Header("Referințe (auto-detectate dacă sunt goale)")]
         [SerializeField] private SurvivalManager survivalManager;
         [SerializeField] private SurvivalCriticalEffects criticalEffects;
+        [SerializeField] private CourseSession courseSession;
         [SerializeField] private Camera targetCamera;
 
         [Header("Elemente UI Game Over")]
@@ -44,6 +47,7 @@ namespace CompassRun.Survival
 
         private bool isShowing;
         private bool isReloading;
+        private float shownAtUnscaledTime;
 
         private void Awake()
         {
@@ -89,12 +93,27 @@ namespace CompassRun.Survival
             if (!isShowing)
                 return;
 
+            // Ai pierdut și Rezultate nu trebuie să apară niciodată simultan
+            if (courseSession != null && courseSession.State == CourseState.Finished)
+            {
+                HideImmediate();
+                return;
+            }
+
             // Ne asigurăm că cursorul rămâne deblocat cât timp ecranul Game Over e afișat (pentru click cu mouse în simulator)
             if (Cursor.lockState != CursorLockMode.None)
                 Cursor.lockState = CursorLockMode.None;
 
             if (!Cursor.visible)
                 Cursor.visible = true;
+
+            Keyboard kb = Keyboard.current;
+            if (kb != null && Time.unscaledTime - shownAtUnscaledTime >= 0.35f &&
+                (kb.enterKey.wasPressedThisFrame || kb.numpadEnterKey.wasPressedThisFrame))
+            {
+                HandleRestartClicked();
+                return;
+            }
 
             if (canvasGroup != null && canvasGroup.alpha < 1f)
             {
@@ -114,6 +133,9 @@ namespace CompassRun.Survival
 
             if (criticalEffects == null)
                 criticalEffects = FindAnyObjectByType<SurvivalCriticalEffects>();
+
+            if (courseSession == null)
+                courseSession = FindAnyObjectByType<CourseSession>();
 
             if (targetCamera == null)
             {
@@ -175,10 +197,15 @@ namespace CompassRun.Survival
         public void ShowGameOver()
         {
             ResolveReferences();
+            // Nu afișăm niciodată Game Over peste ecranul de Rezultate (SOSIRE)
+            if (courseSession != null && courseSession.State == CourseState.Finished)
+                return;
+
             PositionInFrontOfCamera();
 
             isShowing = true;
             isReloading = false;
+            shownAtUnscaledTime = Time.unscaledTime;
 
             if (gameOverCanvas != null)
                 gameOverCanvas.enabled = true;
@@ -231,17 +258,32 @@ namespace CompassRun.Survival
         }
 
         /// <summary>
-        /// Apelat la apăsarea butonului "Reia jocul": resetează valorile & efectele și reîncarcă scena curentă.
+        /// Apelat la apăsarea butonului "Reia jocul": resetează complet CourseSession, SurvivalManager,
+        /// efectele critice și WaterBottle (sau reîncarcă scena dacă nu există CourseSession).
         /// </summary>
         public void HandleRestartClicked()
         {
             if (isReloading)
                 return;
 
-            isReloading = true;
+            ResolveReferences();
             Time.timeScale = 1f;
 
-            // Resetăm explicit starea și efectele de cameră înainte de reîncărcare
+            if (courseSession != null && courseSession.IsReady)
+            {
+                isReloading = false;
+                HideImmediate();
+
+                if (criticalEffects != null)
+                    criticalEffects.ResetEffects();
+
+                courseSession.ResetSession();
+                return;
+            }
+
+            isReloading = true;
+
+            // Fallback pentru scene fără CourseSession: resetăm starea și reîncărcăm scena curentă
             if (criticalEffects != null)
                 criticalEffects.ResetEffects();
 

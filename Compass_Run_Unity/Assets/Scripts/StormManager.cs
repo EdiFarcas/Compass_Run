@@ -59,6 +59,7 @@ public class StormManager : MonoBehaviour
     private float flashIntensity;
     public bool IsStormActive => furtunaActiva;
     public bool IsHazardFinished => hazardFinalizat;
+    public event System.Action<string> OnLightningHazardTriggered;
 
     [Header("Cer Innorat")]
     public Material skyboxFurtuna;
@@ -218,7 +219,9 @@ public class StormManager : MonoBehaviour
             {
                 avertismentAfisat = true;
                 ExposureWarning?.Invoke();
-                if (course) course.NotifyHazard("Risc de trăsnet: părăsește creasta sau copacul izolat. Caută adăpostul de la CP2.");
+                const string warningMsg = "Risc de trăsnet: părăsește creasta sau copacul izolat. Caută adăpostul de la CP2.";
+                if (course) course.NotifyHazard(warningMsg);
+                OnLightningHazardTriggered?.Invoke(warningMsg);
                 Debug.LogWarning("[StormManager] PERICOL DE TRASNET! Indeparteaza-te de zona inalta/copacul izolat si adaposteste-te la CP2!");
 
                 if (panouAvertismentTrasnet != null)

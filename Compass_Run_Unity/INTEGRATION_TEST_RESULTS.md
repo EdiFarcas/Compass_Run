@@ -124,3 +124,17 @@ PASS: day-night, fog, compass retained
 PASS: no missing scripts
 
 HUD-ul a fost confirmat vizual în Game View, cu viață/stamină/foame. Nu au apărut erori noi de compilare C#. Testele de logică au invocat API-urile de survival și timerele programatic. Sprint-ul prin tastatură/controller, butonul de restart și confortul efectelor pe cască rămân pentru verificarea manuală. Scriptul temporar a fost mutat în Backups/SurvivalMergeValidation-2026-11-23, în afara Assets. Integrarea rămâne locală.
+
+
+## Stumble obstacle + score/results integration — 2026-12-16
+
+Merged `feature/stumble-obstacle`, then SashaGutuleac's PR #3 (`feature/score-results`).
+Preserved the grounded simulator, checkpoint flag feedback and scenario journal lifecycle.
+The scene retains its existing object references and enables the log prefab on the trail.
+A physical stumble now records one score incident and adds its configured time penalty;
+reset clears both counters and restores the log, camera, effects and movement.
+
+Actual-scene checks after integration: stumble 50; course/results 164; scenario/journal 49;
+grounded movement 20; simulator keyboard/inventory/activation 24; physical socket 8.
+Total: **315 passed**. Score formula checks also passed: clean 600, mixed 500, clamp 0,
+partial 150, and mm:ss formatting. No package or sample simulator files were changed.

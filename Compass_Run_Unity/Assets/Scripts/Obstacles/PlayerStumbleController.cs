@@ -364,6 +364,7 @@ namespace CompassRun.Obstacles
             if (courseSession != null && courseSession.State == CourseState.Running)
             {
                 string message = string.IsNullOrWhiteSpace(hazardMessage) ? defaultHazardMessage : hazardMessage;
+                courseSession.RecordStumble(message, "fallen_log", bypassCooldown: true);
                 if (timePenaltySeconds > 0f)
                     courseSession.AddTimePenalty(timePenaltySeconds, message);
                 else if (!string.IsNullOrWhiteSpace(message))

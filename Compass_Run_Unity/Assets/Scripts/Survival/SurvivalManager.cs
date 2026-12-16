@@ -202,6 +202,8 @@ namespace CompassRun.Survival
         public float ExternalSpeedMultiplier => externalSpeedMultiplier;
         // Course preparation/results pause resource consumption, without disabling the HUD.
         public bool SessionPaused { get; set; }
+        // Prevents lethal damage while the player is reading the Results screen.
+        public bool PreventDeath { get; set; }
         public bool EnableDebugKeys
         {
             get => enableDebugKeys;
@@ -215,6 +217,7 @@ namespace CompassRun.Survival
         public event Action<float, int> OnStaminaChanged;
         public event Action<float, float> OnThirstChanged;
         public event Action<bool> OnSprintStateChanged;
+        public event Action OnStaminaExhausted;
         public event Action<bool> OnCriticalStateChanged;
         public event Action OnPlayerDied;
         public event Action OnStateReset;
@@ -284,6 +287,19 @@ namespace CompassRun.Survival
 
             if (isDead)
                 return;
+
+            if (SessionPaused)
+            {
+                if (isSprinting)
+                {
+                    isSprinting = false;
+                    OnSprintStateChanged?.Invoke(false);
+                    RestoreAllBaseSpeeds();
+                }
+
+                hasInitializedLastXZ = false;
+                return;
+            }
 
             float dt = Time.deltaTime;
             if (dt <= 0f)
@@ -486,8 +502,11 @@ namespace CompassRun.Survival
                 if (currentStamina <= 0.0001f)
                 {
                     currentStamina = 0f;
+                    bool newlyExhausted = !staminaExhausted;
                     staminaExhausted = true;
                     nextSprinting = false;
+                    if (newlyExhausted)
+                        OnStaminaExhausted?.Invoke();
                 }
             }
             else
@@ -743,6 +762,9 @@ namespace CompassRun.Survival
         public void SetHealth(int newHealth)
         {
             int clamped = Mathf.Clamp(newHealth, 0, maxHealth);
+            if (PreventDeath && clamped <= 0)
+                clamped = Mathf.Min(1, maxHealth);
+
             if (clamped == currentHealth)
                 return;
 
@@ -849,6 +871,9 @@ namespace CompassRun.Survival
 
         private void TriggerDeath()
         {
+            if (PreventDeath || isDead)
+                return;
+
             isDead = true;
 
             if (isSprinting)

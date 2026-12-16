@@ -51,6 +51,38 @@ public static class CourseIntegrationChecks
     }
     [MenuItem("Tools/Compass Run/Run Grip Interaction Checks")]
     public static void RunGripOnly(){Run();SessionState.SetBool("CourseGripOnly",true);}
+
+    [MenuItem("Tools/Compass Run/Verify Score Formula & Edge Cases")]
+    public static void VerifyScoreFormulaEdgeCases()
+    {
+        // 1. 0 incidente, 3/3 CP + SOSIRE => 600
+        var clean = new CourseScoreBreakdown(3, 3, 100, true, 300, 0, 50, 0, 25);
+        if (clean.FinalScore != 600 || clean.CheckpointPoints != 300 || clean.FinishBonusPoints != 300)
+            throw new Exception("Clean finish formula mismatch: " + clean.FinalScore);
+
+        // 2. Exemplul standard: 3/3 CP (+300), SOSIRE (+300), 1 greșeală (-50), 2 împiedicări (-50) => 500
+        var mixed = new CourseScoreBreakdown(3, 3, 100, true, 300, 1, 50, 2, 25);
+        if (mixed.FinalScore != 500 || mixed.MistakePenaltyTotal != 50 || mixed.StumblePenaltyTotal != 50)
+            throw new Exception("Mixed incident formula mismatch: " + mixed.FinalScore);
+
+        // 3. Multe penalizări => clamp la 0 (niciodată scor negativ)
+        var clamped = new CourseScoreBreakdown(3, 3, 100, true, 300, 10, 50, 10, 25);
+        if (clamped.FinalScore != 0)
+            throw new Exception("Negative score not clamped to 0: " + clamped.FinalScore);
+
+        // 4. Fără finalizare (doar 2/3 CP, 1 greșeală) => 200 - 50 = 150
+        var partial = new CourseScoreBreakdown(2, 3, 100, false, 300, 1, 50, 0, 25);
+        if (partial.FinalScore != 150 || partial.FinishBonusPoints != 0)
+            throw new Exception("Partial score formula mismatch: " + partial.FinalScore);
+
+        // 5. Formatare mm:ss
+        if (CourseSessionUI.FormatMinutesSeconds(0) != "00:00" ||
+            CourseSessionUI.FormatMinutesSeconds(65.9) != "01:05" ||
+            CourseSessionUI.FormatMinutesSeconds(754.2) != "12:34")
+            throw new Exception("FormatMinutesSeconds mismatch.");
+
+        Debug.Log("[CompassRun] VerifyScoreFormulaEdgeCases PASSED (0 incidente=600, 1G+2I=500, clamp=0, partial=150, mm:ss OK).");
+    }
     static void State(PlayModeStateChange state)
     {
         if(state==PlayModeStateChange.EnteredPlayMode && SessionState.GetBool("CourseChecksActive",false)){EditorApplication.update-=Tick;EditorApplication.update+=Tick;stage=SessionState.GetBool("CourseGripOnly",false)?-1:0;}
@@ -146,13 +178,20 @@ public static class CourseIntegrationChecks
             {
                 var resultCanvas=session.GetComponentsInChildren<UnityEngine.Canvas>(true).First(c=>c.name=="Course Results");
                 Check(resultCanvas.gameObject.activeInHierarchy,"results sheet appears after finishing");
-                Check(resultCanvas.GetComponentsInChildren<TMPro.TMP_Text>().Any(t=>t.text.Contains("Sosire")&&t.text.Contains("CP3")),"results contain every sector including final leg");
+                var resultTexts=resultCanvas.GetComponentsInChildren<TMPro.TMP_Text>();
+                Check(resultTexts.Any(t=>t.text.Contains("Sosire")&&t.text.Contains("CP3")),"results contain every sector including final leg");
+                Check(resultTexts.Any(t=>t.text.Contains("Scor final")),"results contain explicit score breakdown");
+                Check(resultTexts.Any(t=>t.text.Contains("ml (")&&t.text.Contains("L)")),"results contain water consumption stats");
+                Check(resultTexts.Any(t=>t.text.Contains("/ 5")&&t.text.Contains("%")),"results contain final hydration stats");
                 Check(session.ElapsedSeconds==firstTime,"result clock is frozen");
-                var survival=UnityEngine.Object.FindAnyObjectByType<SurvivalManager>();survival.SetHunger(0);survival.TakeDamage(2);
+                var survival=UnityEngine.Object.FindAnyObjectByType<SurvivalManager>();
+                survival.SetHealth(0);
+                Check(!survival.IsDead&&session.State==CourseState.Finished,"player cannot die while reading finished results");
+                survival.SetHunger(0);survival.TakeDamage(2);
                 var map=UnityEngine.Object.FindAnyObjectByType<HandheldTrailMap>();var before=map.MapTexture.GetPixels32();
                 UnityEngine.Object.FindAnyObjectByType<FogManager>().PornesteCeataCuIntarziere();
                 session.ResetSession();
-                Check(session.State==CourseState.Preparing&&session.CompletedCount==0&&session.Splits.Count==0&&session.ElapsedSeconds==0,"reset clears course progress and clock");
+                Check(session.State==CourseState.Preparing&&session.CompletedCount==0&&session.Splits.Count==0&&session.ElapsedSeconds==0&&session.MistakeCount==0&&session.StumbleCount==0&&session.WaterConsumedMl==0f&&session.CurrentScore==0,"reset clears course progress, clock, score, incidents and water stats");
                 Check(cps.All(c=>!c.IsCompleted),"reset clears every checkpoint");
                 Check(!before.SequenceEqual(map.MapTexture.GetPixels32()),"reset redraws uncompleted map markers");
                 Check(survival.CurrentHealth==survival.MaxHealth&&survival.CurrentHunger==survival.MaxHunger&&survival.CurrentStamina==survival.MaxStamina,"reset restores all survival resources");

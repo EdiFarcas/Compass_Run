@@ -1147,9 +1147,12 @@ namespace CompassRun.Editor
             SurvivalGameOverUI gameOverUi = hudInstance.GetComponentInChildren<SurvivalGameOverUI>(true);
             if (gameOverUi != null)
             {
+                CompassRun.Course.CourseSession courseSession = Object.FindAnyObjectByType<CompassRun.Course.CourseSession>();
                 SerializedObject goUiSo = new SerializedObject(gameOverUi);
                 goUiSo.FindProperty("survivalManager").objectReferenceValue = manager;
                 goUiSo.FindProperty("criticalEffects").objectReferenceValue = criticalEffects;
+                SerializedProperty csProp = goUiSo.FindProperty("courseSession");
+                if (csProp != null) csProp.objectReferenceValue = courseSession;
                 goUiSo.FindProperty("targetCamera").objectReferenceValue = mainCam;
                 goUiSo.ApplyModifiedPropertiesWithoutUndo();
 

@@ -126,7 +126,8 @@ namespace CompassRun.Survival
         {
             float dt = Time.unscaledDeltaTime;
 
-            float targetCritical = isCriticalActive && !isDeadActive ? 1f : 0f;
+            bool pausedNonFatal = survivalManager != null && survivalManager.SessionPaused && !isDeadActive;
+            float targetCritical = isCriticalActive && !isDeadActive && !pausedNonFatal ? 1f : 0f;
             float targetDeathDim = isDeadActive ? 1f : 0f;
 
             currentCriticalWeight = Mathf.MoveTowards(currentCriticalWeight, targetCritical, blendSpeed * dt);
