@@ -7,7 +7,9 @@ Scena: Assets/Scenes/SimulareVR.unity. Play, apoi click în Game.
 - T / Y: activează persistent manipularea stânga / dreapta.
 - Mouse + WASD, Q/E: deplasează controlerul selectat.
 - R: comută mouse-ul între deplasare și rotație; Left Ctrl inversează temporar modul.
-- Ține click dreapta: manipulează casca/capul.
+- Fara controler selectat: WASD deplaseaza jucatorul pe sol; mouse-ul roteste privirea.
+- Q/E muta numai controlerul selectat. Jucatorul nu mai poate zbura sau cobori prin teren.
+- Click dreapta permite rotirea capului. Deplasarea libera a castii este blocata pentru a respecta coliziunile.
 - Ține G pentru apucare; eliberează G pentru a da drumul. După F1, ține și eliberează G ca să lași jos obiectul echipat.
 - Click stânga: trigger.
 - Tab: schimbă dispozitivul selectat.
