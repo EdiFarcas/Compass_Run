@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using CompassRun.Checkpoints;
+using CompassRun.Obstacles;
 using CompassRun.Survival;
 using Unity.XR.CoreUtils;
 using UnityEngine;
@@ -19,7 +20,8 @@ namespace CompassRun.Course
     {
         public CourseState State { get; private set; }
         public int CompletedCount { get; private set; }
-        public double ElapsedSeconds => State == CourseState.Running ? Time.timeAsDouble - startedAt : stoppedAt;
+        public double PenaltySeconds { get; private set; }
+        public double ElapsedSeconds => State == CourseState.Running ? (Time.timeAsDouble - startedAt) + PenaltySeconds : stoppedAt;
         public IReadOnlyList<double> Splits => splits;
         public Vector3 StartPosition { get; private set; }
         public Vector3 FinishPosition { get; private set; }
@@ -159,6 +161,12 @@ namespace CompassRun.Course
             if (State != CourseState.Running) return;
             Message = message; HasError = true;
         }
+        public void AddTimePenalty(double seconds, string reason = null)
+        {
+            if (State != CourseState.Running || seconds <= 0) return;
+            PenaltySeconds += seconds;
+            if (!string.IsNullOrWhiteSpace(reason)) { Message = reason; HasError = true; }
+        }
         void CheckpointAccepted()
         {
             if (State != CourseState.Running || CompletedCount >= 3 || !checkpoints[CompletedCount].IsCompleted) return;
@@ -173,9 +181,11 @@ namespace CompassRun.Course
         public bool TryStartSession()
         {
             if (State != CourseState.Preparing || !CanStartHere) return false;
-            splits.Clear(); CompletedCount = 0; stoppedAt = 0; startedAt = Time.timeAsDouble;
+            splits.Clear(); CompletedCount = 0; PenaltySeconds = 0; stoppedAt = 0; startedAt = Time.timeAsDouble;
             State = CourseState.Running;
             if (survival) survival.SessionPaused = false;
+            foreach (var stumble in FindObjectsByType<PlayerStumbleController>(FindObjectsInactive.Include)) stumble.ResetStumbleState();
+            foreach (var obstacle in FindObjectsByType<StumbleLogObstacle>(FindObjectsInactive.Include)) obstacle.ResetObstacle();
             Message = "Cursa a început. Găsește CP1.";
             lastRejection = null;
             HasError = false;
@@ -223,7 +233,7 @@ namespace CompassRun.Course
             if (!initialized || resetting) return;
             resetting = true;
             OnResetting?.Invoke();
-            State = CourseState.Preparing; CompletedCount = 0; splits.Clear(); startedAt = stoppedAt = 0;
+            State = CourseState.Preparing; CompletedCount = 0; PenaltySeconds = 0; splits.Clear(); startedAt = stoppedAt = 0;
             lastRejection = null;
             HasError = false;
             foreach (var cp in checkpoints) if (cp) { cp.ResetObjective(); var source = cp.GetComponent<AudioSource>(); if (source) source.Stop(); }
@@ -258,6 +268,8 @@ namespace CompassRun.Course
             foreach (var bottle in FindObjectsByType<WaterBottle>(FindObjectsInactive.Include)) bottle.ResetForSession();
             foreach (var storm in FindObjectsByType<StormManager>()) storm.ResetHazard();
             foreach (var fog in FindObjectsByType<FogManager>()) fog.ResetHazard();
+            foreach (var stumble in FindObjectsByType<PlayerStumbleController>(FindObjectsInactive.Include)) stumble.ResetStumbleState();
+            foreach (var obstacle in FindObjectsByType<StumbleLogObstacle>(FindObjectsInactive.Include)) obstacle.ResetObstacle();
             if (cycle) { cycle.timeOfDay = initialTimeOfDay; cycle.ApplyTimeOfDay(); }
             foreach (var map in FindObjectsByType<HandheldTrailMap>()) map.RefreshProgress();
             feedback.Stop();

@@ -4678,6 +4678,13 @@ MonoBehaviour:
   finishPrefab: {fileID: 0}
   deadEndBlockerPrefab: {fileID: 0}
   hazardZonePrefab: {fileID: 0}
+  spawnStumbleLog: 1
+  stumbleLogPrefab: {fileID: 1436519095311929142, guid: 02f6291d88e968b468ac871c9d8aa38d, type: 3}
+  stumbleTrailProgress: 0.35
+  stumbleLogLength: 2.4
+  stumbleLogDiameter: 0.45
+  stumbleLateralOffset: 0.35
+  stumbleSoundClip: {fileID: 8300000, guid: 680d97657e18e234b82333a64b0451ea, type: 3}
   keyPoints:
   - {x: -91.915764, y: 0, z: -72.68906}
   - {x: -36.986572, y: 0, z: -4.192398}
