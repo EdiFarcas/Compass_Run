@@ -31,6 +31,18 @@ public static class SocketCaptureChecks
         SessionState.SetBool(Key,true); EditorApplication.isPlaying=true;
     }
     static void Check(bool ok,string message) { if(!ok)throw new Exception(message);report.Add("PASS "+message); }
+    static void Capture(string suffix)
+    {
+        var target=cp.transform.Find("ValidationIndicator");
+        var go=new GameObject("Socket visual test camera");var camera=go.AddComponent<Camera>();
+        camera.transform.position=target.position+cp.transform.forward*2f+cp.transform.right*2f+Vector3.up*.1f;
+        camera.transform.LookAt(target.position);camera.fieldOfView=35;camera.clearFlags=CameraClearFlags.SolidColor;camera.backgroundColor=Color.gray;
+        var rt=new RenderTexture(512,512,24);camera.targetTexture=rt;camera.Render();
+        var previous=RenderTexture.active;RenderTexture.active=rt;
+        var image=new Texture2D(512,512,TextureFormat.RGB24,false);image.ReadPixels(new Rect(0,0,512,512),0,0);image.Apply();
+        File.WriteAllBytes("/tmp/compass-socket-"+suffix+".png",image.EncodeToPNG());
+        RenderTexture.active=previous;camera.targetTexture=null;rt.Release();UnityEngine.Object.DestroyImmediate(image);UnityEngine.Object.DestroyImmediate(rt);UnityEngine.Object.DestroyImmediate(go);
+    }
     static void Tick()
     {
         if(!EditorApplication.isPlaying || EditorApplication.timeSinceStartup<until)return;
@@ -45,6 +57,7 @@ public static class SocketCaptureChecks
                 var hand=UnityEngine.Object.FindAnyObjectByType<VRInventory>().rightHandInteractor;
                 ring.trackPosition=false; ring.trackRotation=false;
                 hand.StartManualInteraction((IXRSelectInteractable)ring);
+                Capture("before");
                 ring.transform.position=cp.transform.position+Vector3.up*.3f;
                 Physics.SyncTransforms(); stage=1;until=EditorApplication.timeSinceStartup+1;return;
             }
@@ -55,7 +68,17 @@ public static class SocketCaptureChecks
             var indicator=cp.GetComponentsInChildren<Renderer>().Single(r=>r.name=="ValidationIndicator");
             var block=new MaterialPropertyBlock();indicator.GetPropertyBlock(block);
             Check(block.GetColor("_BaseColor").g>.9f && block.GetColor("_BaseColor").r<.2f,"indicator becomes green after validation");
+            var flag=cp.transform.parent.Find("CheckpointVisual/Plane").GetComponent<Renderer>();
+            flag.GetPropertyBlock(block,0);
+            Check(block.GetColor("_BaseColor").g>.9f && block.GetColor("_BaseColor").r<.2f,"visible orange flag material becomes green");
+            flag.GetPropertyBlock(block,1);
+            Check(block.isEmpty,"white flag material is preserved");
+            Capture("after");
             Check(course.CompletedCount==1,"course records exactly one validated checkpoint");
+            cp.ResetObjective();
+            flag.GetPropertyBlock(block,0);Check(block.isEmpty,"reset restores original orange flag material without changing shared assets");
+            indicator.GetPropertyBlock(block);Check(block.GetColor("_BaseColor").b>.9f && block.GetColor("_BaseColor").r<.2f,"reset restores blue socket indicator");
+            Capture("reset");
             report.Add(result);File.WriteAllLines("/tmp/compass-socket-checks.txt",report);
             Debug.Log("PHYSICAL SOCKET CHECK: "+result);
             SessionState.SetBool(Key,false);EditorApplication.update-=Tick;EditorApplication.isPlaying=false;

@@ -11,6 +11,11 @@ namespace CompassRun.Checkpoints
         [Tooltip("Optional. When empty, uses the checkpoint parent name (for example CP1 from TrailGenerator).")]
         [SerializeField] string checkpointId;
         [SerializeField] Renderer indicator;
+        [Tooltip("The visible flag mesh. Its colored material turns green on validation.")]
+        [SerializeField] Renderer checkpointFlag;
+        [Min(0)] [SerializeField] int checkpointFlagMaterialIndex;
+        MaterialPropertyBlock originalFlagColors;
+        MaterialPropertyBlock flagColors;
         [SerializeField] Color waitingColor = new Color(.05f, .6f, 1f);
         [SerializeField] Color completedColor = new Color(.1f, 1f, .2f);
         [SerializeField] UnityEvent onValidated = new UnityEvent();
@@ -23,7 +28,16 @@ namespace CompassRun.Checkpoints
         public string CheckpointId => string.IsNullOrWhiteSpace(checkpointId) ? (transform.parent ? transform.parent.name : name) : checkpointId;
         public UnityEvent OnValidated => onValidated;
 
-        void Awake() { socket = GetComponent<RingSocketInteractor>(); }
+        void Awake()
+        {
+            socket = GetComponent<RingSocketInteractor>();
+            if (checkpointFlag)
+            {
+                originalFlagColors = new MaterialPropertyBlock();
+                checkpointFlag.GetPropertyBlock(originalFlagColors, checkpointFlagMaterialIndex);
+                flagColors = new MaterialPropertyBlock();
+            }
+        }
         void OnEnable()
         {
             if (!socket) socket = GetComponent<RingSocketInteractor>();
@@ -50,6 +64,17 @@ namespace CompassRun.Checkpoints
         public void ResetObjective() { IsCompleted = false; RefreshIndicator(); }
         void RefreshIndicator()
         {
+            if (checkpointFlag && originalFlagColors != null)
+            {
+                if (IsCompleted)
+                {
+                    checkpointFlag.GetPropertyBlock(flagColors, checkpointFlagMaterialIndex);
+                    flagColors.SetColor("_BaseColor", completedColor);
+                    flagColors.SetColor("_Color", completedColor);
+                    checkpointFlag.SetPropertyBlock(flagColors, checkpointFlagMaterialIndex);
+                }
+                else checkpointFlag.SetPropertyBlock(originalFlagColors, checkpointFlagMaterialIndex);
+            }
             if (!indicator) return;
             if (colors == null) colors = new MaterialPropertyBlock();
             indicator.GetPropertyBlock(colors);

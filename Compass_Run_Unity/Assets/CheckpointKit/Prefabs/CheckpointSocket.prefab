@@ -276,6 +276,8 @@ MonoBehaviour:
   m_EditorClassIdentifier: CompassRun.Checkpoints::CompassRun.Checkpoints.CheckpointObjective
   checkpointId: 
   indicator: {fileID: 8669630122580537561}
+  checkpointFlag: {fileID: 3675784056144241421}
+  checkpointFlagMaterialIndex: 0
   waitingColor: {r: 0.05, g: 0.6, b: 1, a: 1}
   completedColor: {r: 0.1, g: 1, b: 0.2, a: 1}
   onValidated:
